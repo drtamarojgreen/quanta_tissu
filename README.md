@@ -171,3 +171,23 @@ g++ -std=c++17 -I. -I.. -Wall -Wextra -c tests/db/test_query_executor.cpp -o /tm
 python tests/run_bdd_suite.py --feature tests/features/datetime.feature
 python tests/run_bdd_suite.py --feature tests/features/timestamp.feature
 ```
+
+## Running the BDD and SDD Suites
+
+All BDD suites use one runner, `tests/bdd_runner.py`. It starts TissDB from `tissdb/build/tissdb` with a temporary data directory if nothing is listening on port 9876, prints a summary, and exits non-zero when a scenario fails. A step without a matching definition fails its scenario (use `--allow-undefined` for the old behaviour of skipping it). `Scenario Outline` with `Examples` is supported.
+
+```bash
+pip install -r requirements.txt
+python tests/run_bdd_suite.py                       # core features in tests/features
+python tests/run_bdd_suite.py --feature insert_statements.feature
+python tests/run_bdd_suite.py --dry-run             # list steps that have no definition
+python tests/model/bdd/run_model_bdd_suite.py       # language model features
+python tests/web_platform/bdd/run_web_platform_bdd.py   # web platform CLI API (needs Node.js)
+```
+
+SDD verification cards live in `tests/sorrel/sdd/`. `make run` compiles the card runner and every card, then runs the cards whose `@Is`/`@Needs` conditions hold in the facts file, checks each card's output against its `@Results`, and exits non-zero if a card fails or is not compiled. Most cards need the web platform backend (`python web_platform/backend/server.py`) and TissDB running.
+
+```bash
+make -C tests/sorrel/sdd run
+make -C tests/sorrel/sdd run FACTS=facts/other.facts
+```

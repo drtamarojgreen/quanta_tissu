@@ -54,6 +54,8 @@ public:
     void create_index(const std::vector<std::string>& field_names, bool is_unique = false);
 
     void save_indexes();
+    // See Indexer::set_enforce_unique (used while replaying the write-ahead log).
+    void set_enforce_unique(bool enforce);
     void load_indexes();
 
     // Indexer Wrappers

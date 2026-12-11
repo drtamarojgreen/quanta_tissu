@@ -4,6 +4,7 @@
 #include "../crypto/kms.h"
 #include <stdexcept>
 #include <filesystem>
+#include <functional>
 #include <set>
 #include "wal.h" // For LogEntry, LogEntryType
 #include "../query/executor_common.h" // For value_to_string
@@ -50,28 +51,50 @@ void LSMTree::recover() {
         }
     }
 
+    // Replay is deterministic: an entry that fails here also failed when it was
+    // first applied (e.g. a write to a collection that did not exist, or one that
+    // violated a unique or foreign-key constraint after being logged), so it never
+    // changed the database. Skipping it reproduces the state the server had,
+    // instead of refusing to start.
+    size_t skipped = 0;
+    auto replay = [&](const LogEntry& entry, const std::function<void()>& apply) {
+        try {
+            apply();
+        } catch (const std::exception& e) {
+            ++skipped;
+            LOG_WARNING("Recovery: skipping WAL entry for collection '" + entry.collection_name +
+                        "' (key '" + entry.document_id + "') that cannot be applied: " + e.what());
+        }
+    };
+
     for (const auto& entry : log_entries) {
         switch (entry.type) {
             case LogEntryType::PUT:
-                put(entry.collection_name, entry.document_id, entry.doc, -1, true);
+                replay(entry, [&] { put(entry.collection_name, entry.document_id, entry.doc, -1, true); });
                 break;
             case LogEntryType::DELETE:
-                del(entry.collection_name, entry.document_id, -1, true);
+                replay(entry, [&] { del(entry.collection_name, entry.document_id, -1, true); });
                 break;
             case LogEntryType::CREATE_COLLECTION:
                 if (!collections_.count(entry.collection_name)) {
-                    create_collection(entry.collection_name, {}, true);
+                    replay(entry, [&] { create_collection(entry.collection_name, {}, true); });
                 } else {
                     LOG_WARNING("Recovery: Attempted to re-create collection '" + entry.collection_name + "' which already exists. Skipping.");
                 }
                 break;
+            case LogEntryType::DELETE_COLLECTION:
+                replay(entry, [&] { drop_collection(entry.collection_name, true); });
+                break;
             case LogEntryType::TXN_COMMIT:
                 if (aborted_tids.find(entry.transaction_id) == aborted_tids.end()) {
                     for (const auto& op : entry.operations) {
+                        LogEntry op_entry;
+                        op_entry.collection_name = op.collection_name;
+                        op_entry.document_id = op.key;
                         if (op.type == Transactions::OperationType::PUT) {
-                            put(op.collection_name, op.key, op.doc, -1, true);
+                            replay(op_entry, [&] { put(op.collection_name, op.key, op.doc, -1, true); });
                         } else if (op.type == Transactions::OperationType::DELETE) {
-                            del(op.collection_name, op.key, -1, true);
+                            replay(op_entry, [&] { del(op.collection_name, op.key, -1, true); });
                         }
                     }
                 }
@@ -79,6 +102,13 @@ void LSMTree::recover() {
             default:
                 break;
         }
+    }
+    for (auto& pair : collections_) {
+        pair.second->set_enforce_unique(true);
+    }
+    if (skipped > 0) {
+        LOG_WARNING("Recovery: skipped " + std::to_string(skipped) + " WAL entr" +
+                    (skipped == 1 ? "y" : "ies") + " that could not be applied.");
     }
 }
 
@@ -127,6 +157,9 @@ void LSMTree::create_collection(const std::string& name, const TissDB::Schema& s
     }
     auto collection = std::make_unique<Collection>(this, collection_path);
     collection->set_schema(schema);
+    if (is_recovery) {
+        collection->set_enforce_unique(false);  // re-enabled at the end of recover()
+    }
     collections_[name] = std::move(collection);
 }
 
@@ -144,9 +177,21 @@ void LSMTree::delete_collection(const std::string& name) {
     entry.collection_name = name;
     wal_->append(entry);
 
-    LOG_INFO("Deleting collection: " + name);
+    drop_collection(name, false);
+}
+
+void LSMTree::drop_collection(const std::string& name, bool is_recovery) {
+    if (!collections_.count(name)) {
+        if (is_recovery) {
+            throw std::runtime_error("Collection does not exist: " + name);
+        }
+        return;
+    }
+    LOG_INFO(std::string(is_recovery ? "Recovery: deleting collection: " : "Deleting collection: ") + name);
     collections_.erase(name);
 
+    // Remove the directory too, otherwise load_collections() would bring an
+    // empty copy of the collection back on the next start.
     try {
         std::filesystem::path db_path(path_);
         std::string collection_path = (db_path / name).string();
@@ -168,19 +213,38 @@ std::vector<std::string> LSMTree::list_collections() const {
 }
 
 void LSMTree::put(const std::string& collection_name, const std::string& key, const Document& doc, Transactions::TransactionID tid, bool is_recovery) {
+    Collection& collection = get_collection(collection_name);  // throws for a missing collection
     if (tid != -1) {
         transaction_manager_.add_put_operation(tid, collection_name, key, doc);
-    } else {
-        if (!is_recovery) {
-            LogEntry entry;
-            entry.type = LogEntryType::PUT;
-            entry.collection_name = collection_name;
-            entry.document_id = key;
-            entry.doc = doc;
-            wal_->append(entry);
-        }
-        Collection& collection = get_collection(collection_name);
+        return;
+    }
+    if (is_recovery) {
         collection.put(key, doc);
+        return;
+    }
+
+    // Apply first, then log. Collections live in memory, so this is as durable as
+    // logging first (the caller is told about success only after both steps), and
+    // a write rejected by a constraint (primary, foreign or unique key) is never
+    // logged, so a restart cannot replay a write that did not happen.
+    std::optional<std::shared_ptr<Document>> previous = collection.get(key);
+    collection.put(key, doc);
+
+    LogEntry entry;
+    entry.type = LogEntryType::PUT;
+    entry.collection_name = collection_name;
+    entry.document_id = key;
+    entry.doc = doc;
+    try {
+        wal_->append(entry);
+    } catch (...) {
+        // Not durable: undo the in-memory change so memory matches the log.
+        if (previous && *previous) {
+            collection.put(key, **previous);
+        } else {
+            collection.del(key);
+        }
+        throw;
     }
 }
 
@@ -226,24 +290,40 @@ std::vector<Document> LSMTree::get_many(const std::string& collection_name, cons
 }
 
 bool LSMTree::del(const std::string& collection_name, const std::string& key, Transactions::TransactionID tid, bool is_recovery) {
+    auto it = collections_.find(collection_name);
+    if (it == collections_.end()) {
+        if (is_recovery) {
+            throw std::runtime_error("Collection not found: " + collection_name);
+        }
+        return false;  // nothing to delete; do not log it
+    }
+    Collection& collection = *it->second;
     if (tid != -1) {
         transaction_manager_.add_delete_operation(tid, collection_name, key);
         return true;
-    } else {
-        if (!is_recovery) {
-            LogEntry entry;
-            entry.type = LogEntryType::DELETE;
-            entry.collection_name = collection_name;
-            entry.document_id = key;
-            wal_->append(entry);
-        }
-        try {
-            Collection& collection = get_collection(collection_name);
-            return collection.del(key);
-        } catch (const std::runtime_error& e) {
-            return false;
-        }
     }
+    if (is_recovery) {
+        return collection.del(key);
+    }
+
+    // Same order as put(): apply, then log only deletes that happened.
+    std::optional<std::shared_ptr<Document>> previous = collection.get(key);
+    if (!collection.del(key)) {
+        return false;
+    }
+    LogEntry entry;
+    entry.type = LogEntryType::DELETE;
+    entry.collection_name = collection_name;
+    entry.document_id = key;
+    try {
+        wal_->append(entry);
+    } catch (...) {
+        if (previous && *previous) {
+            collection.put(key, **previous);
+        }
+        throw;
+    }
+    return true;
 }
 
 std::vector<Document> LSMTree::scan(const std::string& collection_name) {

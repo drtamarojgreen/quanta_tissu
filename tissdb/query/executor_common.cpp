@@ -1,4 +1,5 @@
 #include "executor_common.h"
+#include "parser.h"
 #include <stdexcept>
 #include <iostream>
 #include <sstream>
@@ -38,9 +39,21 @@ std::optional<double> get_as_numeric(const Value& val) {
         return *num_val;
     }
     if (const auto* str_val = std::get_if<std::string>(&val)) {
+        // The whole string must be a number. std::stod alone parses a prefix, so
+        // "2026-12-01T10:00:00Z" used to compare as the number 2026.
         try {
-            return std::stod(*str_val);
+            size_t consumed = 0;
+            double number = std::stod(*str_val, &consumed);
+            while (consumed < str_val->size() && std::isspace(static_cast<unsigned char>((*str_val)[consumed]))) {
+                consumed++;
+            }
+            if (consumed != str_val->size()) {
+                return std::nullopt;
+            }
+            return number;
         } catch (const std::invalid_argument&) {
+            return std::nullopt;
+        } catch (const std::out_of_range&) {
             return std::nullopt;
         }
     }
@@ -385,6 +398,31 @@ bool evaluate_expression(const Expression& expr, const Document& doc, const std:
                 if (op == "<=") return *left_ts <= *right_ts;
                 return false; // Unsupported operator for Timestamp
             }
+        }
+
+        // A timestamp compared with a string: documents written through the JSON
+        // API store ISO 8601 values as strings, while a quoted ISO 8601 literal in
+        // a query becomes a Timestamp. Compare them as timestamps when the string
+        // parses; otherwise the types are incomparable and the condition is false.
+        if (std::holds_alternative<TissDB::Timestamp>(left_value) ||
+            std::holds_alternative<TissDB::Timestamp>(right_value)) {
+            auto as_timestamp = [](const Value& v) -> std::optional<TissDB::Timestamp> {
+                if (const auto* ts = std::get_if<TissDB::Timestamp>(&v)) return *ts;
+                if (const auto* str = std::get_if<std::string>(&v)) return Parser::try_parse_timestamp(*str);
+                return std::nullopt;
+            };
+            auto left_ts = as_timestamp(left_value);
+            auto right_ts = as_timestamp(right_value);
+            if (!left_ts || !right_ts) {
+                return false;
+            }
+            if (op == "=") return *left_ts == *right_ts;
+            if (op == "!=") return *left_ts != *right_ts;
+            if (op == ">") return *left_ts > *right_ts;
+            if (op == "<") return *left_ts < *right_ts;
+            if (op == ">=") return *left_ts >= *right_ts;
+            if (op == "<=") return *left_ts <= *right_ts;
+            return false;
         }
 
         // Fallback to numeric and string comparisons

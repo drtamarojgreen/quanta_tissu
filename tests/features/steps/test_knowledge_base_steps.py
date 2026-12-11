@@ -68,7 +68,21 @@ def register_steps(runner):
     def self_update_no_correction(context, query, generated_response):
         context['knowledge_base'].self_update_from_interaction(query, generated_response)
 
-    @runner.step(r'^Then the knowledge base stats should show (\d+) total documents$')
+    @runner.step(r'^(?:Then|And) the knowledge base stats should show (\d+) total documents$')
     def check_total_documents(context, expected_count):
         stats = context['knowledge_base'].get_knowledge_stats()
-        assert stats.get('total_docs', 0) == int(expected_count)
+        # get_knowledge_stats() reports 'total_documents' (this step used to read
+        # 'total_docs', which never exists).
+        assert stats.get('total_documents', 0) == int(expected_count), \
+            f"Expected {expected_count} documents, stats were {stats}"
+
+    @runner.step(r'^(?:Then|And) the knowledge base stats should show (\d+) total access(?:es)?$')
+    def check_total_accesses(context, expected_count):
+        # This step had no definition, so the scenario used to pass without
+        # checking it. KnowledgeBase does not count retrievals yet; the assertion
+        # fails with a clear message until it does.
+        stats = context['knowledge_base'].get_knowledge_stats()
+        assert 'total_accesses' in stats, \
+            f"KnowledgeBase.get_knowledge_stats() does not report 'total_accesses' (got keys {sorted(stats)})"
+        assert stats['total_accesses'] == int(expected_count), \
+            f"Expected {expected_count} accesses, stats were {stats}"

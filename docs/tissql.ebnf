@@ -1,8 +1,13 @@
 (* TissQL EBNF Grammar for TissDB *)
 
-query     ::= select_statement | insert_statement | update_statement | delete_statement
+(* One statement per query; an optional trailing ';' is allowed. *)
+query     ::= (select_statement | insert_statement | update_statement | delete_statement) ";"*
 
-select_statement ::= "SELECT" select_list "FROM" table_name (where_clause)? (groupby_clause)?
+select_statement ::= "SELECT" select_list "FROM" table_name (where_clause)? (groupby_clause)? (orderby_clause)? (limit_clause)?
+
+orderby_clause ::= "ORDER" "BY" column_name ("ASC" | "DESC")? ("," column_name ("ASC" | "DESC")?)*
+
+limit_clause ::= "LIMIT" NUMERIC_LITERAL               (* applied after ORDER BY *)
 
 insert_statement ::= "INSERT" "INTO" table_name ["(" column_list ")"] "VALUES" "(" value_list ")"
 
@@ -38,10 +43,14 @@ term ::= factor (("=" | "!=" | "<" | ">" | "<=" | ">=" | "LIKE") factor)*
 
 factor ::= IDENTIFIER | literal
 
-literal ::= STRING_LITERAL | NUMERIC_LITERAL
+literal ::= STRING_LITERAL | NUMERIC_LITERAL | "TRUE" | "FALSE" | "NULL" | "?"   (* "?" takes the next value of the request's "params" array *)
 
 IDENTIFIER ::= [a-zA-Z_] [a-zA-Z0-9_]*
 
-STRING_LITERAL ::= "'" [^']* "'"
+STRING_LITERAL ::= "'" ( [^'] | "''" )* "'"          (* '' is a quote inside the string; no backslash escapes *)
 
-NUMERIC_LITERAL ::= [0-9]+ ('.' [0-9]+)?
+NUMERIC_LITERAL ::= "-"? [0-9]+ ('.' [0-9]+)?
+
+COMMENT ::= "--" [^\n]*                                (* ignored, like whitespace *)
+
+(* In INSERT, a column named _id sets the document ID instead of a field. *)

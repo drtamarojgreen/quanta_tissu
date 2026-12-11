@@ -190,7 +190,15 @@ std::optional<Timestamp> Parser::try_parse_timestamp(const std::string& literal)
 std::vector<Token> Parser::tokenize(const std::string& query_string) {
     std::vector<Token> new_tokens;
     for (size_t i = 0; i < query_string.length(); ++i) {
-        if (std::isspace(query_string[i])) continue;
+        if (std::isspace(static_cast<unsigned char>(query_string[i]))) continue;
+
+        // "--" starts a comment that runs to the end of the line.
+        if (query_string[i] == '-' && i + 1 < query_string.length() && query_string[i + 1] == '-') {
+            while (i < query_string.length() && query_string[i] != '\n') {
+                i++;
+            }
+            continue;
+        }
 
         if (std::isalpha(query_string[i]) || query_string[i] == '_') {
             size_t start = i;
@@ -218,6 +226,8 @@ std::vector<Token> Parser::tokenize(const std::string& query_string) {
             new_tokens.push_back(Token{Token::Type::NUMERIC_LITERAL, val});
         } else if (query_string[i] == '\'') {
             std::string value;
+            size_t string_start = i;
+            bool closed = false;
             i++; // consume opening quote
             while (i < query_string.length()) {
                 if (query_string[i] == '\'') {
@@ -227,12 +237,17 @@ std::vector<Token> Parser::tokenize(const std::string& query_string) {
                         i++;
                     } else {
                         // It's a closing quote
+                        closed = true;
                         break;
                     }
                 } else {
                     value += query_string[i];
                 }
                 i++;
+            }
+            if (!closed) {
+                throw std::runtime_error("Unterminated string literal starting at position " +
+                                         std::to_string(string_start + 1));
             }
             new_tokens.push_back(Token{Token::Type::STRING_LITERAL, value});
         } else if (query_string[i] == '=' || query_string[i] == '!' || query_string[i] == '<' || query_string[i] == '>' || query_string[i] == '+' || query_string[i] == '-' || query_string[i] == '*' || query_string[i] == '/') {
@@ -245,6 +260,14 @@ std::vector<Token> Parser::tokenize(const std::string& query_string) {
             new_tokens.push_back(Token{Token::Type::OPERATOR, std::string(1, query_string[i])});
         } else if (query_string[i] == '?') {
             new_tokens.push_back(Token{Token::Type::PARAM_PLACEHOLDER, "?"});
+        } else if (query_string[i] == ';') {
+            new_tokens.push_back(Token{Token::Type::OPERATOR, ";"});
+        } else {
+            // Previously unknown characters were silently dropped, which turned
+            // e.g. "a"-quoted strings into identifiers and hid typos.
+            throw std::runtime_error(std::string("Unexpected character '") + query_string[i] +
+                                     "' at position " + std::to_string(i + 1) +
+                                     (query_string[i] == '"' ? " (string literals use single quotes)" : ""));
         }
     }
     new_tokens.push_back(Token{Token::Type::EOI, ""});
@@ -269,19 +292,23 @@ AST Parser::parse(const std::string& query_string) {
 
     if (peek().type == Token::Type::KEYWORD) {
         if (peek().value == "SELECT") {
-            auto ast = parse_select_statement();
+            AST ast = parse_select_statement();
+            expect_end_of_statement();
             LOG_DEBUG("Successfully parsed SELECT statement.");
             return ast;
         } else if (peek().value == "UPDATE") {
-            auto ast = parse_update_statement();
+            AST ast = parse_update_statement();
+            expect_end_of_statement();
             LOG_DEBUG("Successfully parsed UPDATE statement.");
             return ast;
         } else if (peek().value == "DELETE") {
-            auto ast = parse_delete_statement();
+            AST ast = parse_delete_statement();
+            expect_end_of_statement();
             LOG_DEBUG("Successfully parsed DELETE statement.");
             return ast;
         } else if (peek().value == "INSERT") {
-            auto ast = parse_insert_statement();
+            AST ast = parse_insert_statement();
+            expect_end_of_statement();
             LOG_DEBUG("Successfully parsed INSERT statement.");
             return ast;
         }
@@ -758,6 +785,13 @@ Expression Parser::parse_primary_expression() {
         }
     }
 
+    // Unary minus on a number literal: -5, -2.5
+    if (peek().type == Token::Type::OPERATOR && peek().value == "-" &&
+        pos + 1 < tokens.size() && tokens[pos + 1].type == Token::Type::NUMERIC_LITERAL) {
+        consume();
+        return Literal{-std::stod(consume().value)};
+    }
+
     auto token = consume();
     if (token.type == Token::Type::IDENTIFIER) {
         if (peek().type == Token::Type::OPERATOR && peek().value == ".") {
@@ -794,6 +828,19 @@ Expression Parser::parse_primary_expression() {
 }
 
 // --- Helper methods ---
+
+void Parser::expect_end_of_statement() {
+    // An optional trailing ';' is allowed. Anything else means the text holds more
+    // than one statement or has trailing garbage; reject it instead of silently
+    // running only the first statement.
+    while (peek().type == Token::Type::OPERATOR && peek().value == ";") {
+        consume();
+    }
+    if (peek().type != Token::Type::EOI) {
+        throw std::runtime_error("Unexpected '" + peek().value +
+                                 "' after the end of the statement; send one statement per query");
+    }
+}
 
 Token Parser::peek() {
     return tokens[pos];

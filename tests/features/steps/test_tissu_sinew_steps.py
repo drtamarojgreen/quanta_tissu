@@ -89,7 +89,7 @@ def register_steps(runner):
         context['sim_state']["session"] = {"status": "active"}
         print("SIM: Application has a valid session.")
 
-    @runner.step(r'the application runs the query "(.*)"')
+    @runner.step(r'^(?:When|And) (?:the application )?runs the query "(.*)"$')
     def run_simple_query(context, query):
         if query == "PING":
             context['sim_state']["last_result"] = "PONG"

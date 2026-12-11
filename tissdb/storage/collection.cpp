@@ -38,10 +38,14 @@ void Collection::load_indexes() {
     if (path_.empty()) return;
     try {
         LOG_INFO("Loading indexes for collection from path: " + path_);
-        indexer_->load_indexes(path_);
+        indexer_->load_indexes(path_, /*definitions_only=*/true);
     } catch (const std::exception& e) {
         LOG_ERROR("Failed to load indexes for collection at " + path_ + ": " + e.what());
     }
+}
+
+void Collection::set_enforce_unique(bool enforce) {
+    indexer_->set_enforce_unique(enforce);
 }
 
 void Collection::save_indexes() {

@@ -1,11 +1,19 @@
 #include "executor_update.h"
 #include "executor_common.h"
 #include <algorithm>
+#include <stdexcept>
 
 namespace TissDB {
 namespace Query {
 
 QueryResult execute_update_statement(Storage::LSMTree& storage_engine, const UpdateStatement& update_stmt, const std::vector<Literal>& params) {
+    for (const auto& set_pair : update_stmt.set_clause) {
+        if (set_pair.first == "_id") {
+            // _id is the document's key, not a field; setting it would only add a
+            // field that hides the real key in query results.
+            throw std::runtime_error("_id cannot be changed with UPDATE; insert a new document instead.");
+        }
+    }
     auto all_docs = storage_engine.scan(update_stmt.collection_name);
     int updated_count = 0;
 

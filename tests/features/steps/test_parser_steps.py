@@ -82,11 +82,11 @@ def register_steps(runner):
         assert command.get('type') == 'RUN', "Current command is not of type RUN."
         assert command.get('command') == command_text, f"Expected command to be '{command_text}', but got '{command.get('command')}'."
 
-    @runner.step(r'And the STEP node should have a description "(.*)"')
-    def and_the_step_node_should_have_a_description(context, description):
+    @runner.step(r'^(?:Then|And) the (STEP|SETUP|TASK) node should have a description "(.*)"$')
+    def and_the_step_node_should_have_a_description(context, node_type, description):
         assert context.get('current_node') is not None, "No current node in context."
         node = context['current_node']
-        assert node.get('type') == 'STEP', "Current node is not of type STEP."
+        assert node.get('type') == node_type, f"Current node is not of type {node_type}."
         assert node.get('description') == description, f"Expected description to be '{description}', but got '{node.get('description')}'."
 
     @runner.step(r'And the PROMPT_AGENT command should have prompt "(.*)"')

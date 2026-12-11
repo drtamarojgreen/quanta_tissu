@@ -172,13 +172,14 @@ std::string TissValue::toQueryString() const {
         using T = std::decay_t<decltype(arg)>;
         if constexpr (std::is_same_v<T, std::nullptr_t>) return "null";
         else if constexpr (std::is_same_v<T, std::string>) {
-            std::string escaped = arg;
-            size_t pos = 0;
-            while ((pos = escaped.find('"', pos)) != std::string::npos) {
-                escaped.replace(pos, 1, "\\");
-                pos += 2;
+            // TissQL string literals use single quotes; a quote inside the
+            // string is written twice. (Double quotes are not string delimiters.)
+            std::string literal = "'";
+            for (char c : arg) {
+                if (c == '\'') literal += "''";
+                else literal += c;
             }
-            return '"' + escaped + '"';
+            return literal + "'";
         }
         else if constexpr (std::is_same_v<T, int64_t>) return std::to_string(arg);
         else if constexpr (std::is_same_v<T, double>) return std::to_string(arg);

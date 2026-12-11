@@ -78,8 +78,19 @@ TEST_CASE(ParameterizedQuery_Substitution) {
 
     // Assert that the simple run method was called with the correct substituted query.
     ASSERT_EQ(1, mock_session.received_queries.size());
-    std::string expected_query = "INSERT INTO users (name, age, cash, is_active, data) VALUES (\"John \\\"The Rock\\\" Doe\", 42, 123.450000, true, null)";
+    std::string expected_query = "INSERT INTO users (name, age, cash, is_active, data) VALUES ('John \"The Rock\" Doe', 42, 123.450000, true, null)";
     ASSERT_EQ(expected_query, mock_session.received_queries[0]);
+}
+
+TEST_CASE(ParameterizedQuery_Substitution_QuotesApostrophes) {
+    MockSession mock_session;
+    std::map<std::string, tissudb::TissValue> params;
+    params["name"] = "O'Brien'; DELETE FROM users; --";
+    mock_session.run("SELECT * FROM users WHERE name = $name", params);
+    ASSERT_EQ(1, mock_session.received_queries.size());
+    // The apostrophes are doubled, so the whole value stays one string literal.
+    ASSERT_EQ(std::string("SELECT * FROM users WHERE name = 'O''Brien''; DELETE FROM users; --'"),
+              mock_session.received_queries[0]);
 }
 
 TEST_CASE(ParameterizedQuery_Substitution_MultipleOccurrences) {

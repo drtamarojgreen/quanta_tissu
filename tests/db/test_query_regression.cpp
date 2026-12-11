@@ -3,6 +3,11 @@
 // The expected results below were captured by running these exact queries on the
 // code from before SPARQL/RDF support was added, so any change in what existing
 // queries return (rows, values, types, order or error messages) fails here.
+//
+// Deliberate changes since then (update this list when changing a golden):
+//  * LIMIT is applied; it used to be parsed and ignored.
+//  * Text after the end of a statement is an error. HAVING is not implemented,
+//    and used to be ignored silently, returning groups that fail the condition.
 #include "test_framework.h"
 #include "../../tissdb/storage/lsm_tree.h"
 #include "../../tissdb/query/parser.h"
@@ -247,21 +252,14 @@ ERROR: Unexpected token in expression)golden"},
   p3 {name=s'Desk', price=n350}
   p1 {name=s'Laptop', price=n1200})golden"},
         {{"SELECT name, price FROM products ORDER BY price DESC LIMIT 3"}, {}, R"golden(> SELECT name, price FROM products ORDER BY price DESC LIMIT 3
-6 row(s)
+3 row(s)
   p1 {name=s'Laptop', price=n1200}
   p3 {name=s'Desk', price=n350}
-  p2 {name=s'Headphones', price=n199.99}
-  p4 {name=s'Chair', price=n120}
-  p5 {name=s'Speaker', price=n89.5}
-  p6 {name=s'O'Brien Lamp', price=n45})golden"},
+  p2 {name=s'Headphones', price=n199.99})golden"},
         {{"SELECT * FROM products ORDER BY name LIMIT 2"}, {}, R"golden(> SELECT * FROM products ORDER BY name LIMIT 2
-6 row(s)
+2 row(s)
   p4 {name=s'Chair', brand=s'WoodWorks', category=s'furniture', price=n120, stock=n12, active=true}
-  p3 {name=s'Desk', brand=s'WoodWorks', category=s'furniture', price=n350, stock=n0, active=false}
-  p2 {name=s'Headphones', brand=s'AudioPhonic', category=s'electronics', price=n199.99, stock=n50, active=true}
-  p1 {name=s'Laptop', brand=s'TechGear', category=s'electronics', price=n1200, stock=n5, active=true}
-  p6 {name=s'O'Brien Lamp', brand=s'Lumen', category=s'lighting', price=n45, stock=n7, active=true}
-  p5 {name=s'Speaker', brand=s'AudioPhonic', category=s'electronics', price=n89.5, stock=n30, active=true})golden"},
+  p3 {name=s'Desk', brand=s'WoodWorks', category=s'furniture', price=n350, stock=n0, active=false})golden"},
         {{"SELECT COUNT(*) FROM products"}, {}, R"golden(> SELECT COUNT(*) FROM products
 1 row(s)
   aggregate {COUNT(*)=n6})golden"},
@@ -276,11 +274,7 @@ ERROR: Expected token FROM but got ()golden"},
   furniture {category=s'furniture', COUNT(name)=n2, SUM(stock)=n12}
   lighting {category=s'lighting', COUNT(name)=n1, SUM(stock)=n7})golden"},
         {{"SELECT brand, SUM(price) FROM products GROUP BY brand HAVING SUM(price) > 300"}, {}, R"golden(> SELECT brand, SUM(price) FROM products GROUP BY brand HAVING SUM(price) > 300
-4 row(s)
-  AudioPhonic {brand=s'AudioPhonic', SUM(price)=n289.49}
-  Lumen {brand=s'Lumen', SUM(price)=n45}
-  TechGear {brand=s'TechGear', SUM(price)=n1200}
-  WoodWorks {brand=s'WoodWorks', SUM(price)=n470})golden"},
+ERROR: Unexpected 'HAVING' after the end of the statement; send one statement per query)golden"},
         {{"SELECT DISTINCT category FROM products"}, {}, R"golden(> SELECT DISTINCT category FROM products
 ERROR: Expected token FROM but got category)golden"},
         {{"SELECT * FROM products JOIN brands ON products.brand = brands.brand"}, {}, R"golden(> SELECT * FROM products JOIN brands ON products.brand = brands.brand

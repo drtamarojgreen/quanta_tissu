@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <sstream>
 #include <filesystem>
+#include <fstream>
+#include <stdexcept>
 #include "../json/json.h"
 
 namespace TissDB {
@@ -47,6 +49,7 @@ void Indexer::create_timestamp_index(const std::vector<std::string>& field_names
         timestamp_indexes_[index_name] = std::make_shared<BTree<int64_t, std::string>>();
         index_fields_[index_name] = field_names;
         index_uniqueness_[index_name] = is_unique;
+        index_types_[index_name] = IndexType::Timestamp;
     }
 }
 
@@ -88,8 +91,6 @@ void Indexer::update_indexes(const std::string& document_id, const Document& doc
     for (const auto& pair : index_fields_) {
         const std::string& index_name = pair.first;
         const auto& field_names = pair.second;
-        auto index_type = index_types_.at(index_name);
-        auto& btree_variant = indexes_.at(index_name);
 
         if (timestamp_indexes_.count(index_name)) {
             // Handle timestamp index
@@ -128,7 +129,7 @@ void Indexer::update_indexes(const std::string& document_id, const Document& doc
                     continue;
                 }
 
-                if (is_unique && !doc_ids_array.empty()) {
+                if (is_unique && enforce_unique_ && !doc_ids_array.empty()) {
                     throw std::runtime_error("Uniqueness constraint violated for timestamp index '" + index_name + "'");
                 }
 
@@ -165,7 +166,7 @@ void Indexer::update_indexes(const std::string& document_id, const Document& doc
                 continue;
             }
 
-            if (is_unique && !doc_ids_array.empty()) {
+            if (is_unique && enforce_unique_ && !doc_ids_array.empty()) {
                 throw std::runtime_error("Uniqueness constraint violated for index '" + index_name + "' with key '" + key + "'");
             }
 
@@ -179,8 +180,6 @@ void Indexer::remove_from_indexes(const std::string& document_id, const Document
     for (const auto& pair : index_fields_) {
         const std::string& index_name = pair.first;
         const auto& field_names = pair.second;
-        auto index_type = index_types_.at(index_name);
-        auto& btree_variant = indexes_.at(index_name);
 
         if (timestamp_indexes_.count(index_name)) {
             // Handle timestamp index
@@ -464,8 +463,17 @@ void Indexer::save_indexes(const std::string& data_dir) {
         unique_obj[pair.first] = Json::JsonValue(pair.second);
     }
 
+    Json::JsonObject types_obj;
+    for (const auto& pair : index_fields_) {
+        auto type_it = index_types_.find(pair.first);
+        bool is_timestamp = (type_it != index_types_.end() && type_it->second == IndexType::Timestamp) ||
+                            timestamp_indexes_.count(pair.first) > 0;
+        types_obj[pair.first] = Json::JsonValue(std::string(is_timestamp ? "timestamp" : "string"));
+    }
+
     meta_obj["fields"] = Json::JsonValue(fields_obj);
     meta_obj["unique"] = Json::JsonValue(unique_obj);
+    meta_obj["types"] = Json::JsonValue(types_obj);
 
     std::string meta_path = data_dir + "/indexes.meta";
     std::ofstream meta_ofs(meta_path);
@@ -489,56 +497,68 @@ std::vector<std::vector<std::string>> Indexer::get_available_indexes() const {
 }
 
 
-void Indexer::load_indexes(const std::string& data_dir) {
+void Indexer::load_indexes(const std::string& data_dir, bool definitions_only) {
     indexes_.clear();
+    timestamp_indexes_.clear();
     index_fields_.clear();
+    index_types_.clear();
+    index_uniqueness_.clear();
 
     std::string meta_path = data_dir + "/indexes.meta";
     if (!std::filesystem::exists(meta_path)) {
         return; // No indexes to load
     }
 
-    // Load index metadata
     std::ifstream meta_ifs(meta_path);
-    if (meta_ifs.is_open()) {
-        std::string meta_content((std::istreambuf_iterator<char>(meta_ifs)), std::istreambuf_iterator<char>());
-        try {
-            auto meta_json = Json::JsonValue::parse(meta_content).as_object();
-            if (meta_json.count("fields")) {
-                auto fields_obj = meta_json.at("fields").as_object();
-                for (const auto& pair : fields_obj) {
-                    std::vector<std::string> fields;
-                    for (const auto& field_val : pair.second.as_array()) {
-                        fields.push_back(field_val.as_string());
-                    }
-                    index_fields_[pair.first] = fields;
-                }
+    if (!meta_ifs.is_open()) {
+        throw std::runtime_error("Could not open index metadata: " + meta_path);
+    }
+    std::string meta_content((std::istreambuf_iterator<char>(meta_ifs)), std::istreambuf_iterator<char>());
+    Json::JsonObject meta_json;
+    try {
+        meta_json = Json::JsonValue::parse(meta_content).as_object();
+    } catch (const std::exception& e) {
+        throw std::runtime_error("Corrupt index metadata in " + meta_path + ": " + e.what());
+    }
+
+    if (meta_json.count("fields")) {
+        for (const auto& pair : meta_json.at("fields").as_object()) {
+            std::vector<std::string> fields;
+            for (const auto& field_val : pair.second.as_array()) {
+                fields.push_back(field_val.as_string());
             }
-            if (meta_json.count("unique")) {
-                auto unique_obj = meta_json.at("unique").as_object();
-                for (const auto& pair : unique_obj) {
-                    index_uniqueness_[pair.first] = pair.second.as_bool();
-                }
-            }
-        } catch (...) {
-            // Handle parsing error if necessary, maybe log it
-            return;
+            index_fields_[pair.first] = fields;
+        }
+    }
+    if (meta_json.count("unique")) {
+        for (const auto& pair : meta_json.at("unique").as_object()) {
+            index_uniqueness_[pair.first] = pair.second.as_bool();
+        }
+    }
+    std::map<std::string, std::string> types;
+    if (meta_json.count("types")) {  // absent in metadata written by older versions
+        for (const auto& pair : meta_json.at("types").as_object()) {
+            types[pair.first] = pair.second.as_string();
         }
     }
 
-    // Load B-Tree data
     for (const auto& pair : index_fields_) {
-        std::string index_name = pair.first;
-        std::string bpt_path = data_dir + "/" + index_name + ".bpt";
-        if (std::filesystem::exists(bpt_path)) {
-            try {
-                auto btree = std::make_shared<BTree<std::string, std::string>>();
+        const std::string& index_name = pair.first;
+        if (!index_uniqueness_.count(index_name)) {
+            index_uniqueness_[index_name] = false;
+        }
+        if (types.count(index_name) && types[index_name] == "timestamp") {
+            timestamp_indexes_[index_name] = std::make_shared<BTree<int64_t, std::string>>();
+            index_types_[index_name] = IndexType::Timestamp;
+        } else {
+            auto btree = std::make_shared<BTree<std::string, std::string>>();
+            std::string bpt_path = data_dir + "/" + index_name + ".bpt";
+            if (!definitions_only && std::filesystem::exists(bpt_path)) {
                 std::ifstream ifs(bpt_path, std::ios::binary);
                 btree->load(ifs);
-                indexes_[index_name] = btree;
-            } catch (...) {
-                // Handle B-Tree deserialization error, maybe log it
             }
+            indexes_[index_name] = btree;
+            index_types_[index_name] = IndexType::String;
         }
     }
 }

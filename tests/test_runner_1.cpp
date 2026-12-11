@@ -6,7 +6,7 @@
 
 int main() {
     std::cout << "--- Runner 1 started ---" << std::endl;
-    TestFramework::run_all_tests();
+    const int failures = TestFramework::run_all_tests();
     std::cout << "--- Runner 1 finished ---" << std::endl;
-    return 0;
+    return failures == 0 ? 0 : 1;
 }

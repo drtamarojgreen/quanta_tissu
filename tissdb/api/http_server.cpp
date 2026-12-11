@@ -182,6 +182,85 @@ Value json_to_value(const Json::JsonValue& json_val) {
     return nullptr;
 }
 
+// Converts the optional "params" array of a query request body into literals
+// for the '?' placeholders, in order.
+std::vector<Query::Literal> query_params_from_body(const Json::JsonObject& body) {
+    std::vector<Query::Literal> params;
+    auto it = body.find("params");
+    if (it == body.end() || it->second.is_null()) {
+        return params;
+    }
+    if (!it->second.is_array()) {
+        throw std::invalid_argument("'params' must be a JSON array.");
+    }
+    for (const auto& value : it->second.as_array()) {
+        if (value.is_string()) {
+            params.emplace_back(value.as_string());
+        } else if (value.is_number()) {
+            params.emplace_back(value.as_number());
+        } else if (value.is_bool()) {
+            params.emplace_back(value.as_bool());
+        } else if (value.is_null()) {
+            params.emplace_back(Query::Null{});
+        } else {
+            throw std::invalid_argument("'params' may contain only strings, numbers, booleans and null.");
+        }
+    }
+    return params;
+}
+
+struct QueryResponse {
+    std::string status;
+    std::string content_type;
+    std::string body;
+};
+
+// Handles POST /<db>/_query and POST /<db>/<collection>/_query.
+QueryResponse run_query_request(Storage::LSMTree& storage_engine, const std::string& request_body) {
+    std::string query_string;
+    std::vector<Query::Literal> params;
+    try {
+        const Json::JsonValue parsed_body = Json::JsonValue::parse(request_body);
+        if (!parsed_body.is_object()) {
+            throw std::invalid_argument("Request body must be a JSON object.");
+        }
+        const auto& body = parsed_body.as_object();
+        auto query_it = body.find("query");
+        if (query_it == body.end() || !query_it->second.is_string()) {
+            throw std::invalid_argument("Request body must contain a \"query\" string.");
+        }
+        query_string = query_it->second.as_string();
+        params = query_params_from_body(body);
+    } catch (const std::exception& e) {
+        return {"400 Bad Request", "text/plain", std::string("Invalid query request: ") + e.what()};
+    }
+
+    Query::AST ast;
+    try {
+        Query::Parser parser;
+        ast = parser.parse(query_string);
+    } catch (const Query::SparqlSyntaxError& e) {
+        // Invalid SPARQL is a client error; report what is wrong and where.
+        return {"400 Bad Request", "text/plain", e.what()};
+    } catch (const std::exception& e) {
+        return {"400 Bad Request", "text/plain", std::string("Query syntax error: ") + e.what()};
+    }
+
+    try {
+        Query::Executor executor(storage_engine);
+        Query::QueryResult result = executor.execute(ast, params);
+        Json::JsonArray result_array;
+        for (const auto& doc : result) {
+            result_array.push_back(Json::JsonValue(document_to_json(doc)));
+        }
+        return {"200 OK", "application/json", Json::JsonValue(result_array).serialize()};
+    } catch (const std::exception& e) {
+        // Errors raised while executing come from the query itself (missing
+        // parameters, duplicate _id, constraint violations, ...).
+        return {"400 Bad Request", "text/plain", std::string("Query failed: ") + e.what()};
+    }
+}
+
 struct HttpRequest {
     std::string method;
     std::string path;
@@ -192,7 +271,7 @@ struct HttpRequest {
 
 class HttpServer::Impl {
 public:
-    Impl(Storage::DatabaseManager& manager, int port);
+    Impl(Storage::DatabaseManager& manager, int port, const std::string& bind_address);
     ~Impl();
     void start();
     void stop();
@@ -211,7 +290,7 @@ private:
     std::thread server_thread;
 };
 
-HttpServer::Impl::Impl(Storage::DatabaseManager& manager, int port)
+HttpServer::Impl::Impl(Storage::DatabaseManager& manager, int port, const std::string& bind_address)
     : db_manager_(manager),
       server_port(port),
       audit_logger_("tissdb_audit.log") {
@@ -225,7 +304,10 @@ HttpServer::Impl::Impl(Storage::DatabaseManager& manager, int port)
     setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, (const char*)&opt, sizeof(opt));
     sockaddr_in server_addr{};
     server_addr.sin_family = AF_INET;
-    server_addr.sin_addr.s_addr = INADDR_ANY;
+    if (inet_pton(AF_INET, bind_address.c_str(), &server_addr.sin_addr) != 1) {
+        close(server_fd);
+        throw std::runtime_error("Invalid bind address '" + bind_address + "' (expected an IPv4 address such as 127.0.0.1 or 0.0.0.0).");
+    }
     server_addr.sin_port = htons(server_port);
     if (bind(server_fd, (struct sockaddr*)&server_addr, sizeof(server_addr)) < 0) {
         close(server_fd);
@@ -448,6 +530,12 @@ void HttpServer::Impl::handle_client(int client_socket) {
         }
 
         std::string db_name = path_parts[0];
+        if (!db_manager_.database_exists(db_name)) {
+            send_response(client_socket, "404 Not Found", "text/plain",
+                          "Database '" + db_name + "' not found. Create it with PUT /" + db_name + ".");
+            close(client_socket);
+            return;
+        }
         auto& storage_engine = db_manager_.get_database(db_name);
         std::vector<std::string> sub_path_parts(path_parts.begin() + 1, path_parts.end());
 
@@ -515,22 +603,8 @@ void HttpServer::Impl::handle_client(int client_socket) {
             storage_engine.put("knowledge_feedback", id, doc, transaction_id);
             send_response(client_socket, "201 Created", "text/plain", "Feedback created with ID: " + id);
         } else if (sub_path_parts[0] == "_query" && req.method == "POST") {
-            const Json::JsonValue parsed_body = Json::JsonValue::parse(req.body);
-            std::string query_string = parsed_body.as_object().at("query").as_string();
-            try {
-                Query::Parser parser;
-                Query::AST ast = parser.parse(query_string);
-                Query::Executor executor(storage_engine);
-                Query::QueryResult result = executor.execute(ast, {});
-                Json::JsonArray result_array;
-                for (const auto& doc : result) {
-                    result_array.push_back(Json::JsonValue(document_to_json(doc)));
-                }
-                send_response(client_socket, "200 OK", "application/json", Json::JsonValue(result_array).serialize());
-            } catch (const Query::SparqlSyntaxError& e) {
-                // Invalid SPARQL is a client error; report what is wrong and where.
-                send_response(client_socket, "400 Bad Request", "text/plain", e.what());
-            }
+            auto response = run_query_request(storage_engine, req.body);
+            send_response(client_socket, response.status, response.content_type, response.body);
         } else if (sub_path_parts[0] == "_ntriples" && req.method == "POST") {
             // Body is an N-Triples document; its triples are added to the RDF collection queried by SPARQL.
             try {
@@ -552,7 +626,20 @@ void HttpServer::Impl::handle_client(int client_socket) {
             std::string collection_name = sub_path_parts[0];
             std::vector<std::string> doc_path_parts(sub_path_parts.begin() + 1, sub_path_parts.end());
 
-            if (!doc_path_parts.empty() && req.method == "POST") {
+            // Every request below except creating the collection (PUT /<db>/<collection>)
+            // and running a query needs the collection to exist.
+            bool creates_collection = req.method == "PUT" && doc_path_parts.empty();
+            bool is_query = !doc_path_parts.empty() && doc_path_parts[0] == "_query";
+            bool collection_missing = false;
+            if (!creates_collection && !is_query) {
+                auto names = storage_engine.list_collections();
+                collection_missing = std::find(names.begin(), names.end(), collection_name) == names.end();
+            }
+
+            if (collection_missing) {
+                send_response(client_socket, "404 Not Found", "text/plain",
+                              "Collection '" + collection_name + "' not found in database '" + db_name + "'.");
+            } else if (!doc_path_parts.empty() && req.method == "POST") {
                 if (doc_path_parts[0] == "_index") {
                     const Json::JsonValue parsed_body = Json::JsonValue::parse(req.body);
                     std::vector<std::string> field_names;
@@ -566,21 +653,8 @@ void HttpServer::Impl::handle_client(int client_socket) {
                     storage_engine.create_index(collection_name, field_names);
                     send_response(client_socket, "200 OK", "text/plain", "Index creation initiated.");
                 } else if (doc_path_parts[0] == "_query") {
-                    const Json::JsonValue parsed_body = Json::JsonValue::parse(req.body);
-                    std::string query_str = parsed_body.as_object().at("query").as_string();
-                    try {
-                        Query::Parser parser;
-                        Query::AST ast = parser.parse(query_str);
-                        Query::Executor executor(storage_engine);
-                        auto result_docs = executor.execute(ast, {});
-                        Json::JsonArray result_array;
-                        for (const auto& doc : result_docs) {
-                            result_array.push_back(Json::JsonValue(document_to_json(doc)));
-                        }
-                        send_response(client_socket, "200 OK", "application/json", Json::JsonValue(result_array).serialize());
-                    } catch (const Query::SparqlSyntaxError& e) {
-                        send_response(client_socket, "400 Bad Request", "text/plain", e.what());
-                    }
+                    auto response = run_query_request(storage_engine, req.body);
+                    send_response(client_socket, response.status, response.content_type, response.body);
                 }
                 else {
                     send_response(client_socket, "404 Not Found", "text/plain", "Endpoint not found.");
@@ -671,7 +745,8 @@ void HttpServer::Impl::handle_client(int client_socket) {
     close(client_socket);
 }
 
-HttpServer::HttpServer(Storage::DatabaseManager& db_manager, int port) : pimpl(std::make_unique<Impl>(db_manager, port)) {}
+HttpServer::HttpServer(Storage::DatabaseManager& db_manager, int port, const std::string& bind_address)
+    : pimpl(std::make_unique<Impl>(db_manager, port, bind_address)) {}
 HttpServer::~HttpServer() = default;
 void HttpServer::start() { pimpl->start(); }
 void HttpServer::stop() { pimpl->stop(); }

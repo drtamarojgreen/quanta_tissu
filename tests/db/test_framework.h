@@ -59,7 +59,8 @@ inline void register_test(const std::string& name, std::function<void()> func) {
     } while (false)
 
 
-inline void run_all_tests() {
+// Runs every registered test and returns the number of failures.
+inline int run_all_tests() {
     int passed = 0;
     int failed = 0;
     for (const auto& test_case : get_test_cases()) {
@@ -79,6 +80,7 @@ inline void run_all_tests() {
     std::cout << "\n--- Test Summary ---" << std::endl;
     std::cout << "Passed: " << passed << std::endl;
     std::cout << "Failed: " << failed << std::endl;
+    return failed;
 }
 
 } // namespace TestFramework

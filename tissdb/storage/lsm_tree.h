@@ -59,6 +59,9 @@ private:
     void load_collections();
     void save_collections();
     void recover();
+    // Removes a collection from memory and disk without logging (used by
+    // delete_collection after it logs, and by WAL replay).
+    void drop_collection(const std::string& name, bool is_recovery);
 
     std::map<std::string, std::unique_ptr<Collection>> collections_;
     std::string path_;

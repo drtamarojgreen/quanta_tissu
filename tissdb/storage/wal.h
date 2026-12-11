@@ -45,7 +45,8 @@ public:
     ~WriteAheadLog();
 
     // Appends a write (put/delete) operation to the log file.
-    // This must be called before the change is applied to the memtable.
+    // LSMTree applies a write to the in-memory collection first and logs it only
+    // if that succeeded, so the log never holds writes that were rejected.
     void append(const LogEntry& entry);
 
     // Reads the log from disk to reconstruct the state after a crash.

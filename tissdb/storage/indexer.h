@@ -39,8 +39,19 @@ public:
     std::vector<std::string> find_by_timestamp_range(const std::string& index_name, int64_t start_key, int64_t end_key) const;
 
     void save_indexes(const std::string& data_dir);
-    void load_indexes(const std::string& data_dir);
+    // Loads index definitions and, unless definitions_only is set, their saved
+    // contents. Collections load definitions only: the write-ahead log is never
+    // truncated and is replayed in full on every start, re-inserting every
+    // document. Loading saved contents as well would apply history twice and leave
+    // stale entries (a document changed from 'active' to 'deprecated' would stay
+    // indexed under 'active').
+    void load_indexes(const std::string& data_dir, bool definitions_only = false);
     std::vector<std::vector<std::string>> get_available_indexes() const;
+
+    // Uniqueness is enforced when a write first happens. While the write-ahead
+    // log is replayed, enforcement is turned off: an index defined at startup
+    // may have been created after the documents it covers were written.
+    void set_enforce_unique(bool enforce) { enforce_unique_ = enforce; }
 
 private:
     using BTreeVariant = std::variant<
@@ -65,6 +76,7 @@ private:
     std::map<std::string, IndexType> index_types_;
     // Maps an index name to whether it's a unique index.
     std::map<std::string, bool> index_uniqueness_;
+    bool enforce_unique_ = true;
 };
 
 } // namespace Storage

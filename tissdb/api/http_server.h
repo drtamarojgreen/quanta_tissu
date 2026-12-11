@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 #include <memory>
 
 // Forward declaration of the database manager to avoid including the full header.
@@ -11,8 +13,10 @@ namespace API {
 // Provides an HTTP interface to the TissDB storage engine.
 class HttpServer {
 public:
-    // Constructor takes a reference to the database manager and the port to listen on.
-    HttpServer(Storage::DatabaseManager& db_manager, int port);
+    // Constructor takes a reference to the database manager, the port to listen on
+    // and the IPv4 address to bind. The default, 127.0.0.1, accepts local
+    // connections only; pass "0.0.0.0" to listen on all interfaces.
+    HttpServer(Storage::DatabaseManager& db_manager, int port, const std::string& bind_address = "127.0.0.1");
 
     // Destructor must be defined in the .cpp file when using PIMPL with std::unique_ptr.
     ~HttpServer();

@@ -16,7 +16,7 @@
 
 int main() {
     std::cout << "--- Running Nexus Flow Test Suite ---" << std::endl;
-    TestFramework::run_all_tests();
+    const int failures = TestFramework::run_all_tests();
     std::cout << "--- Nexus Flow Test Suite Finished ---" << std::endl;
-    return 0;
+    return failures == 0 ? 0 : 1;
 }

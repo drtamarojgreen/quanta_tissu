@@ -9,6 +9,11 @@ const { vm } = require('node:vm');
 
 // --- Mocking Browser Environment ---
 global.window = global;
+// window is Node's global object here, which has no event methods. modules/state.js
+// registers window.addEventListener('load', ...); there is no page load in the
+// CLI, so these are no-ops.
+global.addEventListener = () => {};
+global.removeEventListener = () => {};
 global.document = {
     addEventListener: () => {},
     getElementById: (id) => ({

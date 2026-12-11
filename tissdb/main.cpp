@@ -12,6 +12,7 @@
 
 // --- Configuration ---
 const int DEFAULT_PORT = 9876;
+const std::string DEFAULT_BIND_ADDRESS = "127.0.0.1";
 const std::string DEFAULT_DATA_DIR = "tissdb_data";
 const std::string DEFAULT_IMPORT_DB = "main_db";
 
@@ -28,6 +29,8 @@ void print_usage(const char* prog_name) {
               << "Options:\n"
               << "  -h, --help           Show this help message and exit\n"
               << "  --port <port>        Specify the port to listen on (default: " << DEFAULT_PORT << ")\n"
+              << "  --bind <address>     IPv4 address to listen on (default: " << DEFAULT_BIND_ADDRESS << ",\n"
+              << "                       local connections only; use 0.0.0.0 for all interfaces)\n"
               << "  --data-dir <path>    Specify the data directory (default: " << DEFAULT_DATA_DIR << ")\n"
               << "  --import-ntriples <file>\n"
               << "                       Load an N-Triples file before serving (repeatable)\n"
@@ -40,6 +43,7 @@ int main(int argc, char* argv[]) {
     // --- Argument Parsing ---
     int port = DEFAULT_PORT;
     std::string data_dir = DEFAULT_DATA_DIR;
+    std::string bind_address = DEFAULT_BIND_ADDRESS;
     std::vector<std::string> ntriples_files;
     std::string import_db = DEFAULT_IMPORT_DB;
 
@@ -61,6 +65,13 @@ int main(int argc, char* argv[]) {
                 }
             } else {
                 std::cerr << "Error: --port option requires an argument." << std::endl;
+                return 1;
+            }
+        } else if (arg == "--bind") {
+            if (i + 1 < argc) {
+                bind_address = argv[++i];
+            } else {
+                std::cerr << "Error: --bind option requires an address." << std::endl;
                 return 1;
             }
         } else if (arg == "--data-dir") {
@@ -114,8 +125,8 @@ int main(int argc, char* argv[]) {
         }
 
         // 2. Initialize the API server
-        TissDB::API::HttpServer server(db_manager, port);
-        std::cout << "  - Listening on port: " << port << std::endl;
+        TissDB::API::HttpServer server(db_manager, port, bind_address);
+        std::cout << "  - Listening on " << bind_address << ":" << port << std::endl;
 
         // 3. Start the server (this will start a background thread)
         server.start();

@@ -426,6 +426,18 @@ QueryResult execute_select_statement(Storage::LSMTree& storage_engine, const Sel
         });
     }
 
+    // --- Limit (applied after sorting, so ORDER BY ... LIMIT n returns the top n) ---
+    if (select_stmt.limit_clause.has_value()) {
+        double limit = *select_stmt.limit_clause;
+        if (limit < 0) {
+            throw std::runtime_error("LIMIT must not be negative.");
+        }
+        size_t max_rows = static_cast<size_t>(limit);
+        if (result_docs.size() > max_rows) {
+            result_docs.resize(max_rows);
+        }
+    }
+
     // --- Projection ---
     bool select_all = !select_stmt.fields.empty() && std::holds_alternative<std::string>(select_stmt.fields[0]) && std::get<std::string>(select_stmt.fields[0]) == "*";
 

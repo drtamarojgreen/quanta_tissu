@@ -28,7 +28,7 @@ This creates the executable `build/tissdb`. You can then run the database with:
 ./build/tissdb
 ```
 
-By default, the database listens on port 9876 and stores all its data in a directory named `tissdb_data`.
+By default, the database listens on 127.0.0.1 port 9876 (local connections only) and stores all its data in a directory named `tissdb_data`. Use `--bind 0.0.0.0` to accept connections from other machines or containers; the API tokens are fixed, well-known values, so only do that on a trusted network.
 
 ### Command-Line Options
 
@@ -36,6 +36,7 @@ By default, the database listens on port 9876 and stores all its data in a direc
 | --- | --- |
 | `-h`, `--help` | Show the help message and exit. |
 | `--port <port>` | Port to listen on (default: `9876`). |
+| `--bind <address>` | IPv4 address to listen on (default: `127.0.0.1`; `0.0.0.0` for all interfaces). |
 | `--data-dir <path>` | Data directory (default: `tissdb_data`). |
 | `--import-ntriples <file>` | Load an N-Triples file before the server starts. Can be repeated to load several files. |
 | `--import-db <name>` | Database that `--import-ntriples` loads into (default: `main_db`). It is created if it does not exist. |
@@ -60,9 +61,19 @@ curl -X POST -H "Authorization: Bearer static_test_token" \
 
 The result is a JSON array with one object per row.
 
+Values can be passed separately from the query text: each `?` in the query is replaced, in order, by an element of a `params` array (strings, numbers, booleans or `null`). This avoids quoting problems and query injection:
+
+```bash
+curl -X POST -H "Authorization: Bearer static_test_token" \
+     -d '{"query": "SELECT * FROM products WHERE brand = ? AND price < ?", "params": ["AudioPhonic", 100]}' \
+     http://localhost:9876/main_db/_query
+```
+
+A request holds exactly one statement (an optional trailing `;` is allowed). Malformed requests and invalid queries are answered with `400 Bad Request` and a message; requests for a database or collection that does not exist get `404 Not Found`.
+
 ### TissQL
 
-TissQL is TissDB's SQL-like language for documents (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WHERE`, `ORDER BY`, `LIMIT`, `GROUP BY`, aggregates, `JOIN`, `UNION`, and more). See [`docs/tissql.ebnf`](../docs/tissql.ebnf) for the grammar. Adding SPARQL support did not change how TissQL queries are parsed or what they return; this is checked by regression tests (see [Testing](#testing)).
+TissQL is TissDB's SQL-like language for documents (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WHERE`, `ORDER BY`, `LIMIT`, `GROUP BY`, aggregates, `JOIN`, `UNION`, and more). See [`docs/tissql.ebnf`](../docs/tissql.ebnf) for the grammar. String literals use single quotes (`'it''s'` for a quote inside a string); `--` starts a comment that runs to the end of the line; numbers may be negative. `INSERT INTO c (_id, ...) VALUES ('my-id', ...)` sets the document's ID (an `INSERT` with an `_id` that already exists fails); without `_id`, a random ID is assigned. A quoted ISO 8601 timestamp in a query, such as `'2026-12-01T10:00:00Z'`, is compared as a timestamp, including against string fields that hold ISO 8601 values. Adding SPARQL support did not change how TissQL queries are parsed or what they return; this is checked by regression tests (see [Testing](#testing)).
 
 ### SPARQL
 
@@ -146,6 +157,23 @@ The QuantaTissu web platform (`web_platform/`) has a **Query Browser** tab that 
 
 ## Changes in Behavior
 
+### Robustness and TissQL fixes
+
+*   **Restarts no longer fail after certain writes.** A write to a collection that does not exist used to be logged to the write-ahead log before it failed; every later start then stopped with `Collection not found`. Such writes are now rejected without being logged. More generally, a write is applied first and logged only if it succeeded, so writes rejected by a primary, foreign or unique key are never replayed. When an older log does contain an entry that cannot be applied, recovery skips it with a warning instead of refusing to start, which reproduces the state the server had.
+*   **Indexes survive restarts.** After creating an index, the server used to fail at the next start (`Failed to parse manifest file: map::at`). Index definitions (including timestamp indexes) are now restored, and their contents are rebuilt from the write-ahead log, so updated or deleted documents no longer leave stale index entries.
+*   **Deleted collections stay deleted** after a restart (deletions were not replayed).
+*   **`LIMIT` is applied** (after `ORDER BY`). It used to be parsed and ignored.
+*   **`params` are used.** The HTTP API ignored the `params` array of a query request.
+*   **One statement per query.** Text after the end of a statement used to be ignored silently, so in `SELECT ...; DELETE ...` only the `SELECT` ran, and unsupported clauses such as `HAVING` were dropped without an error (returning rows that do not satisfy them). Both are now syntax errors.
+*   **Stricter tokenizer.** Unknown characters (for example `"`) and unterminated strings were silently dropped or accepted; they are now errors. `--` comments and negative numbers are supported.
+*   **Comparisons.** A string is treated as a number only when the whole string is a number (`'2026-12-01'` used to equal `2026`). A timestamp literal compared with a string field holding an ISO 8601 value compares the two as timestamps; other comparisons between a timestamp and a non-timestamp are false.
+*   **`INSERT` can set `_id`.** An `_id` column used to be stored as an ordinary field while the document got a random key. `UPDATE ... SET _id` is rejected.
+*   **HTTP status codes.** Invalid queries and malformed bodies return `400` instead of `500`; a missing database or collection returns `404`.
+*   **Local-only by default.** The server binds `127.0.0.1` unless `--bind` says otherwise (`docker-compose.yml` passes `--bind 0.0.0.0`).
+*   **Tissu Sinew** now writes string parameters as TissQL single-quoted literals; it used to produce double-quoted strings, which TissQL does not support.
+
+### RDF and SPARQL
+
 The following changed along with the RDF and SPARQL support:
 
 *   **Queries starting with `PREFIX`** are now parsed as SPARQL. Previously they failed with `Unsupported statement type`. No TissQL statement starts with `PREFIX`, so TissQL queries are unaffected; collections and fields whose names merely begin with "prefix" still work as before.
@@ -160,12 +188,18 @@ The unit tests live in `tests/db/` and are built by `make test`. The tests for t
 *   `test_query_regression.cpp`: runs a fixed set of existing TissQL queries (selects, filters, `LIKE`, `BETWEEN`, ordering, aggregates, grouping, joins, unions, parameters, dates and timestamps, inserts, updates, deletes, and invalid queries) and checks that they return exactly the results, value types, and error messages recorded from the code before SPARQL support was added. It also checks that JSON output for ordinary values is unchanged.
 *   `test_json.cpp`: JSON string escaping and `\u` escapes.
 
-Note: `make test` does not currently build, for reasons that predate these features: `test_indexer.cpp` uses an older `Indexer::find_by_index` API, `test_timestamp.cpp` calls a parser helper that is not linkable, and `test_tissdb_client.cpp` needs the TissDB client library, which the Makefile does not build. `test_tissu_client.cpp` also waits for a running server. The remaining test files build and run when those four are left out of `tests/db/test_main.cpp`.
+*   `test_robustness.cpp`: restarts after writes to missing collections, constraint violations, collection deletion and index changes; recovery from older logs; `LIMIT`; statement, comment, negative-number and string handling; timestamp and numeric comparisons; `_id` in `INSERT` and `UPDATE`.
+
+`make test` runs the tests in a fresh `build/test_run` directory (tests create data directories in their working directory, and leftovers from an earlier run used to change the results) and exits with a non-zero status when any test fails. Some older tests still fail; they are not related to the features above.
+
+`make test-http` starts a throwaway server and runs `tests/db/test_bdd_crud.cpp`, a CRUD scenario over HTTP that also checks parameters and status codes.
 
 ## Current Limitations
 
 *   **In-Memory Storage Model:** While a Write-Ahead Log ensures durability, the primary data structures (collections) are still held in-memory. The database must replay the WAL on startup to restore state.
-*   **No Index Persistence:** B-Tree indexes are not yet persistent.
+*   **Index contents are rebuilt at startup:** index definitions are saved, and their contents are rebuilt while the write-ahead log is replayed.
+*   **The write-ahead log is never compacted:** it holds every write since the database was created and is replayed in full on each start, so it grows without bound and startup time grows with it.
+*   **Fixed API tokens:** `static_test_token` (full access) and `read_only_token` are hard-coded.
 *   **In-Progress Transaction Support:** The API includes endpoints for transactions, but the implementation is not yet complete.
 *   **No Replication or Sharding:** The database does not yet support replication or sharding.
 *   **SPARQL Scale:** SPARQL queries scan the database's `rdf_triples` collection and join with nested loops, which suits modest graphs; large graphs would need triple indexes and hash joins. Only the `SELECT` subset described above is supported.

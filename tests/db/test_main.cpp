@@ -23,6 +23,7 @@
 #include "test_rdf.cpp"
 #include "test_sparql.cpp"
 #include "test_query_regression.cpp"
+#include "test_robustness.cpp"
 
 #include "test_tissdb_client.cpp"
 
@@ -31,6 +32,6 @@
 #include "../test_tissu_client.cpp"
 
 int main() {
-    TestFramework::run_all_tests();
-    return 0;
+    // Non-zero exit status when any test fails, so make/CI notice failures.
+    return TestFramework::run_all_tests() == 0 ? 0 : 1;
 }

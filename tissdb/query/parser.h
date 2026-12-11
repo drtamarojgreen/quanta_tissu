@@ -23,6 +23,11 @@ public:
     Parser();
     AST parse(const std::string& query_string);
 
+    // Parses an ISO 8601 timestamp (e.g. 2026-12-11T10:28:17Z, with optional
+    // fraction and +HH:MM offset). Used for literals and for comparing string
+    // values with timestamps.
+    static std::optional<Timestamp> try_parse_timestamp(const std::string& literal);
+
 private:
     std::vector<Token> tokens;
     size_t pos = 0;
@@ -57,7 +62,7 @@ private:
     Token peek();
     Token consume();
     void expect(Token::Type type, const std::string& value = "");
-    std::optional<Timestamp> try_parse_timestamp(const std::string& literal);
+    void expect_end_of_statement();
 };
 
 } // namespace Query
