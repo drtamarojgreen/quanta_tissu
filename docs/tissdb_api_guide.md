@@ -14,9 +14,15 @@ TissDB exposes two primary sets of HTTP RESTful APIs:
 
 The Core API provides direct, low-level access to the TissDB engine.
 
-**Base URL**: `http://<host>:<port>/` (Default port: 8080)
+**Base URL**: `http://<host>:<port>/` (Default: `http://127.0.0.1:9876/`)
 
-### Collections
+### Authentication & RBAC
+
+All endpoints except `GET /_health` require an `Authorization: Bearer <token>` header. Roles (`Admin`, `ReadWrite`, `ReadOnly`) are resolved per token via `TokenManager` (default seeded tokens: `static_test_token` as `Admin`, `read_only_token` as `ReadOnly`).
+
+### Databases & Collections
+
+TissDB supports multiple isolated databases (`/<db>`), each containing collections (`/<db>/<collection_name>`). Legacy single-database paths (`/<collection_name>`) are also supported against the default database.
 
 A collection is a container for documents, similar to a table in a SQL database.
 
@@ -89,22 +95,43 @@ Indexes improve query performance on specific fields.
         ```
     *   **Response**: `200 OK`
 
-### Querying
+### Querying (TissQL & SPARQL)
 
-TissDB uses TissQL, a SQL-like language, for querying. Queries are executed via a dedicated endpoint.
+TissDB supports full standard SQL via **TissQL** (including `SELECT [DISTINCT]`, `WHERE`, `GROUP BY`, `HAVING`, `ORDER BY` with `NULLS FIRST/LAST`, `LIMIT`/`OFFSET`, `INNER`/`LEFT`/`RIGHT`/`FULL OUTER`/`CROSS JOIN`, CTEs (`WITH`), window functions, `UNION [ALL]`/`INTERSECT`/`EXCEPT`, scalar/`IN`/`EXISTS` & correlated subqueries, `CASE`, `CAST`, `COALESCE`/`NULLIF`, `INSERT ... SELECT`, `ON CONFLICT`, `RETURNING`, DDL, views, `EXPLAIN`, and TCL) as well as **SPARQL `SELECT`** (automatically detected when a query starts with `PREFIX`). See the [TissQL Grammar](tissql.ebnf) and [TissDB Guide](../tissdb/README.md).
 
-*   **Execute TissQL Query**
-    *   `POST /<collection_name>/_query`
-    *   Runs a TissQL query against the collection. For security, it is highly recommended to use parameterized queries to prevent SQL injection attacks.
-    *   **Request Body**: A JSON object containing the query string and an optional array of parameters.
-        *To use parameters, insert a `?` placeholder in the query string for each value. The `params` array must then contain the values in the same order.*
+*   **Execute TissQL or SPARQL Query**
+    *   `POST /<db>/_query` (or `POST /<db>/<collection_name>/_query`)
+    *   Runs a single TissQL or SPARQL statement against the database. Use `?` parameter placeholders with a `params` array to avoid quoting issues and query injection.
+    *   **Request Body**:
         ```json
         {
-          "query": "SELECT id, post_text FROM posts WHERE view_count > ? AND author_id = ?",
+          "query": "SELECT id, post_text FROM posts WHERE view_count > ? AND author_id = ? ORDER BY view_count DESC LIMIT 10",
           "params": [1000, "user123"]
         }
         ```
-    *   **Response**: `200 OK` with a JSON array of matching documents.
+    *   **Response**: `200 OK` with a JSON array of matching documents (`400 Bad Request` on syntax/validation errors, `404 Not Found` for missing database/collection).
+
+*   **Import RDF N-Triples**
+    *   `POST /<db>/_ntriples`
+    *   Loads N-Triples RDF statements from the request body into the database's `rdf_triples` collection.
+    *   **Response**: `200 OK` with `{"loaded": <count>}`.
+
+### Administration, Telemetry & Audit Logs
+
+*   **Health Check**
+    *   `GET /_health` (no authentication required)
+    *   **Response**: `200 OK` (`OK`)
+
+*   **Database Statistics**
+    *   `GET /<db>/_stats`
+    *   Returns database telemetry including live atomic `total_accesses`, `total_docs`, and `feedback_entries`.
+    *   **Response**: `200 OK` with JSON stats object.
+
+*   **Retrieve Audit Logs (Admin Only)**
+    *   `GET /_admin/audit_log`
+    *   Optional ISO-8601 UTC query parameters: `start` and `end` (e.g., `GET /_admin/audit_log?start=2026-01-01T00:00:00Z&end=2026-12-31T23:59:59Z`).
+    *   Returns matching entries recorded by `AuditLogger` including `timestamp`, `user_token_id`, `source_ip`, `event_type`, `resource_accessed`, `success`, and `description`.
+    *   **Response**: `200 OK` with a JSON array of audit log entries.
 
 ### Transactions
 

@@ -7,8 +7,8 @@ info:
     as well as planned features for a Business Intelligence (BI) and Reporting service.
   version: 1.0.0
 servers:
-  - url: http://tissdb.internal:8080/
-    description: Internal Development Server
+  - url: http://127.0.0.1:9876/
+    description: Local TissDB Server (default port 9876)
 
 paths:
   /_health:
@@ -24,6 +24,122 @@ paths:
               schema:
                 type: string
                 example: "OK"
+  /_admin/audit_log:
+    get:
+      summary: Retrieve audit logs (Admin)
+      tags: [System]
+      operationId: getAuditLogs
+      parameters:
+        - name: start
+          in: query
+          required: false
+          description: Optional ISO-8601 UTC start timestamp (inclusive).
+          schema:
+            type: string
+            format: date-time
+        - name: end
+          in: query
+          required: false
+          description: Optional ISO-8601 UTC end timestamp (inclusive).
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Array of audit log entries within the requested time range.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditLogEntry'
+        '403':
+          description: Forbidden (Admin role required).
+  /{db}/_stats:
+    get:
+      summary: Get database statistics and live access count
+      tags: [System]
+      operationId: getDatabaseStats
+      parameters:
+        - name: db
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Database statistics object including total_accesses and total_docs.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+  /{db}/_query:
+    post:
+      summary: Execute a TissQL (SQL) or SPARQL query against a database
+      tags: [Documents]
+      operationId: executeDatabaseQuery
+      parameters:
+        - name: db
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                query:
+                  type: string
+                  description: "A single TissQL (SQL) or SPARQL (PREFIX ...) statement."
+                params:
+                  type: array
+                  items:
+                    additionalProperties: true
+                  description: "Positional parameter values for '?' markers."
+      responses:
+        '200':
+          description: Query results.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Document'
+        '400':
+          description: Syntax or query execution error.
+        '404':
+          description: Database or collection not found.
+  /{db}/_ntriples:
+    post:
+      summary: Import N-Triples RDF data into a database
+      tags: [Documents]
+      operationId: importNTriples
+      parameters:
+        - name: db
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          text/plain:
+            schema:
+              type: string
+      responses:
+        '200':
+          description: Count of newly loaded RDF triples.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  loaded:
+                    type: integer
   /_collections:
     get:
       summary: List all collections
@@ -593,7 +709,7 @@ components:
           properties:
             operator:
               type: string
-              enum: [>, <, ==, !=, contains, is_empty]
+              enum: ['>', '<', '==', '!=', contains, is_empty]
               example: ">"
             value:
               type: string
@@ -656,6 +772,24 @@ components:
         id: "doc123"
         name: "John Doe"
         age: 30
+    AuditLogEntry:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        user_token_id:
+          type: string
+        source_ip:
+          type: string
+        event_type:
+          type: string
+        resource_accessed:
+          type: string
+        success:
+          type: boolean
+        description:
+          type: string
     Schema:
       type: object
       description: Defines the structure of documents in a collection.

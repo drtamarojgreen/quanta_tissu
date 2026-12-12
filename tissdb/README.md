@@ -5,13 +5,13 @@ TissDB is a lightweight, high-performance NoSQL database built from scratch in C
 ## Features
 
 *   **Multi-Database Support:** TissDB can manage multiple, isolated databases on a single server instance. Each database has its own collections and data.
-*   **Collection Management:** Create, delete, and list collections within each database.
+*   **Collection & SSTable Management:** Create, delete, and list collections within each database, with per-collection SSTable naming and secondary indexes.
 *   **Write-Ahead Log (WAL):** Data is written to a WAL to ensure durability and allow for recovery upon restart.
 *   **JSON-like Document Model:** TissDB stores data in a flexible, JSON-like document model.
-*   **TissQL Query Language:** TissDB provides a simple, SQL-like query language called TissQL for querying data.
+*   **Standard SQL / TissQL Query Language:** Supports `SELECT`, `INSERT`, `UPDATE`, `DELETE`, CTEs (`WITH`), window functions, set operations (`UNION [ALL]`/`INTERSECT`/`EXCEPT`), subqueries (`IN`/`EXISTS`/scalar/correlated), `HAVING`, `DISTINCT`, `CASE`, `CAST`, `COALESCE`/`NULLIF`, `LEFT`/`RIGHT`/`FULL OUTER`/`CROSS JOIN`, `ON CONFLICT`, `RETURNING`, DDL (`CREATE`/`ALTER`/`DROP`/`TRUNCATE TABLE`, `INDEX`, `VIEW`), `EXPLAIN`, and TCL.
 *   **RDF and N-Triples:** TissDB stores RDF triples (IRIs, blank nodes, and literals with XSD datatypes or language tags) and loads them from [N-Triples](https://www.w3.org/TR/n-triples/) over HTTP or from files at startup.
 *   **SPARQL Queries:** RDF data can be queried with SPARQL `SELECT`, including joins across triple patterns, `FILTER`, `OPTIONAL`, `ORDER BY`, `LIMIT`, and `OFFSET`. A query is treated as SPARQL when it starts with the `PREFIX` keyword.
-*   **RESTful API:** TissDB provides a RESTful API for interacting with the database.
+*   **RESTful API, RBAC, Audit & KMS:** Provides a RESTful HTTP API with per-token RBAC roles (`TokenManager`), live `/_stats` access counters, time-range filtered audit logs (`GET /_admin/audit_log`), authenticated KMS encryption/decryption, and `HttpsServer` certificate/key validation.
 
 ## Building and Running
 
@@ -73,7 +73,15 @@ A request holds exactly one statement (an optional trailing `;` is allowed). Mal
 
 ### TissQL
 
-TissQL is TissDB's SQL-like language for documents (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `WHERE`, `ORDER BY`, `LIMIT`, `GROUP BY`, aggregates, `JOIN`, `UNION`, and more). See [`docs/tissql.ebnf`](../docs/tissql.ebnf) for the grammar. String literals use single quotes (`'it''s'` for a quote inside a string); `--` starts a comment that runs to the end of the line; numbers may be negative. `INSERT INTO c (_id, ...) VALUES ('my-id', ...)` sets the document's ID (an `INSERT` with an `_id` that already exists fails); without `_id`, a random ID is assigned. A quoted ISO 8601 timestamp in a query, such as `'2026-12-01T10:00:00Z'`, is compared as a timestamp, including against string fields that hold ISO 8601 values. Adding SPARQL support did not change how TissQL queries are parsed or what they return; this is checked by regression tests (see [Testing](#testing)).
+TissQL is TissDB's SQL query language for documents. See [`docs/tissql.ebnf`](../docs/tissql.ebnf) for the full formal grammar. Supported standard SQL features include:
+
+*   **Querying & Filtering:** `SELECT [DISTINCT]`, `FROM` with table aliases and derived-table subqueries, `WHERE`, `AND`/`OR`/`NOT`, `IS [NOT] NULL`, `IN`/`NOT IN` (value list or subquery), `BETWEEN`, `LIKE`/`ILIKE`, `EXISTS`/`NOT EXISTS` (including correlated subqueries), and scalar subqueries.
+*   **Expressions & Built-in Functions:** Arithmetic (`+`, `-`, `*`, `/`), string concatenation (`||`), `CASE WHEN ... THEN ... ELSE ... END`, `CAST(expr AS type)`, `COALESCE`, `NULLIF`, `IFNULL`, string functions (`UPPER`, `LOWER`, `LENGTH`, `SUBSTR`/`SUBSTRING`, `TRIM`/`LTRIM`/`RTRIM`, `REPLACE`, `CONCAT`, `INSTR`/`POSITION`), math functions (`ABS`, `ROUND`, `FLOOR`, `CEIL`/`CEILING`, `SQRT`, `POWER`/`POW`, `MOD`), and date/time functions (`DATE`, `TIME`, `NOW`/`CURRENT_TIMESTAMP`, `EXTRACT`, `INTERVAL`).
+*   **Grouping, Windowing & Set Operations:** `GROUP BY`, `HAVING`, aggregates (`COUNT`, `COUNT(DISTINCT ...)`, `SUM`, `AVG`, `MIN`, `MAX`, `STDDEV`, `GROUP_CONCAT`), window functions (`ROW_NUMBER`, `RANK`, `DENSE_RANK`, `LAG`, `LEAD`, and windowed aggregates with `OVER (PARTITION BY ... ORDER BY ...)`), `ORDER BY` (multi-column, expressions, `ASC`/`DESC`, `NULLS FIRST`/`NULLS LAST`), `LIMIT`/`OFFSET`, `UNION [ALL]`, `INTERSECT`, `EXCEPT`, and CTEs (`WITH name [(cols)] AS (SELECT ...)`).
+*   **Joins:** `INNER JOIN`, `LEFT [OUTER] JOIN`, `RIGHT [OUTER] JOIN`, `FULL [OUTER] JOIN`, and `CROSS JOIN` (`ON` or `USING`).
+*   **DML, DDL, Views & TCL:** Single-row, multi-row, and `INSERT INTO ... SELECT`, `ON CONFLICT DO NOTHING | DO UPDATE`, `UPDATE` and `DELETE` with `ORDER BY`, `LIMIT`, and `RETURNING`, `CREATE TABLE [IF NOT EXISTS]`, `DROP TABLE [IF EXISTS]`, `ALTER TABLE` (`ADD`/`DROP`/`RENAME COLUMN`, `RENAME TO`), `TRUNCATE TABLE`, `CREATE [UNIQUE] INDEX [IF NOT EXISTS]`, `DROP INDEX [IF EXISTS]`, `CREATE [OR REPLACE] VIEW`, `DROP VIEW [IF EXISTS]`, `EXPLAIN`, and `BEGIN`/`COMMIT`/`ROLLBACK`/`SAVEPOINT`.
+
+String literals use single quotes (`'it''s'` for a quote inside a string); `--` starts a line comment and `/* ... */` delimits a block comment; numbers may be negative. `INSERT INTO c (_id, ...) VALUES ('my-id', ...)` sets the document's ID (an `INSERT` with an `_id` that already exists fails unless `ON CONFLICT` handles it); without `_id`, a random ID is assigned. A quoted ISO 8601 timestamp in a query, such as `'2026-12-01T10:00:00Z'`, is compared as a timestamp, including against string fields that hold ISO 8601 values. Adding standard SQL and SPARQL support preserves existing TissQL regression behavior (see [Testing](#testing)).
 
 ### SPARQL
 
@@ -155,6 +163,18 @@ Triples are stored in an ordinary collection named `rdf_triples` in each databas
 
 The QuantaTissu web platform (`web_platform/`) has a **Query Browser** tab that runs TissQL or SPARQL queries against a chosen database and shows the results in a sortable, paginated table, together with any error message. The same tab can import an N-Triples file into the selected database. It uses the platform endpoints `POST /api/db/query` (`{"db_name": ..., "query": ...}`) and `POST /api/db/ntriples` (`{"db_name": ..., "data": "<n-triples>"}`), which forward to the TissDB endpoints above. Uploads through the platform are limited to 10 MB; use `--import-ntriples` for larger files.
 
+## Security, Audit, and Encryption
+
+*   **RBAC & Token Roles (`auth/token_manager.{h,cpp}`):** `TokenManager` stores per-token roles (`Admin`, `ReadWrite`, `ReadOnly`) via `register_token(token, role)` and `get_role(token)`, seeded by default with `static_test_token` (`Admin`) and `read_only_token` (`ReadOnly`).
+*   **Audit Logging & Retrieval (`audit/audit_logger.cpp`):** HTTP requests record peer IP addresses (`getpeername`/`inet_ntop`), token IDs, resources, and outcomes to the audit log. Administrators can query audit entries over HTTP with optional ISO-8601 time-range bounds:
+    ```bash
+    curl -H "Authorization: Bearer static_test_token" \
+         "http://localhost:9876/_admin/audit_log?start=2026-01-01T00:00:00Z&end=2026-12-31T23:59:59Z"
+    ```
+*   **Server Telemetry (`GET /<db>/_stats`):** Tracks live `total_accesses` using an atomic request counter alongside collection/document counts.
+*   **Key Management (`crypto/kms.cpp`):** Generates 32-byte DEKs via `std::random_device`, encrypts buffers with a 12-byte random nonce, keyed stream cipher, and verified 8-byte MAC tag (rejecting tampered ciphertext), and zeroes the master key in the destructor.
+*   **HTTPS Server Wrapper (`api/https_server.cpp`):** Validates certificate and private-key file readability on construction and delegates request handling to `HttpServer`.
+
 ## Changes in Behavior
 
 ### Robustness and TissQL fixes
@@ -164,7 +184,7 @@ The QuantaTissu web platform (`web_platform/`) has a **Query Browser** tab that 
 *   **Deleted collections stay deleted** after a restart (deletions were not replayed).
 *   **`LIMIT` is applied** (after `ORDER BY`). It used to be parsed and ignored.
 *   **`params` are used.** The HTTP API ignored the `params` array of a query request.
-*   **One statement per query.** Text after the end of a statement used to be ignored silently, so in `SELECT ...; DELETE ...` only the `SELECT` ran, and unsupported clauses such as `HAVING` were dropped without an error (returning rows that do not satisfy them). Both are now syntax errors.
+*   **One statement per query.** Text after the end of a statement used to be ignored silently, so in `SELECT ...; DELETE ...` only the `SELECT` ran, and trailing syntax errors were dropped without an error. Unparsed trailing tokens and multi-statement strings are now rejected as syntax errors. (`HAVING` is now fully supported.)
 *   **Stricter tokenizer.** Unknown characters (for example `"`) and unterminated strings were silently dropped or accepted; they are now errors. `--` comments and negative numbers are supported.
 *   **Comparisons.** A string is treated as a number only when the whole string is a number (`'2026-12-01'` used to equal `2026`). A timestamp literal compared with a string field holding an ISO 8601 value compares the two as timestamps; other comparisons between a timestamp and a non-timestamp are false.
 *   **`INSERT` can set `_id`.** An `_id` column used to be stored as an ordinary field while the document got a random key. `UPDATE ... SET _id` is rejected.
@@ -183,12 +203,13 @@ The following changed along with the RDF and SPARQL support:
 
 The unit tests live in `tests/db/` and are built by `make test`. The tests for these features are:
 
+*   `test_sql_features.cpp`: comprehensive coverage of standard SQL features (CTEs, window functions, `DISTINCT`, `HAVING`, `OFFSET`, `NULLS FIRST/LAST`, `CASE`, `CAST`, `COALESCE`/`NULLIF`, `ILIKE`, `EXISTS`/correlated subqueries, `INTERSECT`/`EXCEPT`, `LEFT`/`RIGHT`/`FULL OUTER`/`CROSS JOIN`, `INSERT ... SELECT`, `ON CONFLICT`, `RETURNING`, DDL, views, `EXPLAIN`, and TCL).
 *   `test_rdf.cpp`: RDF terms and datatypes, N-Triples parsing and serialization, the triple store, file import, and persistence across restarts.
 *   `test_sparql.cpp`: detection by `PREFIX`, parsing, joins, `FILTER`, `OPTIONAL`, solution modifiers, and the exact error message (including line and column) for each kind of invalid query.
-*   `test_query_regression.cpp`: runs a fixed set of existing TissQL queries (selects, filters, `LIKE`, `BETWEEN`, ordering, aggregates, grouping, joins, unions, parameters, dates and timestamps, inserts, updates, deletes, and invalid queries) and checks that they return exactly the results, value types, and error messages recorded from the code before SPARQL support was added. It also checks that JSON output for ordinary values is unchanged.
+*   `test_query_regression.cpp`: runs a fixed set of existing TissQL queries (selects, filters, `LIKE`, `BETWEEN`, ordering, aggregates, grouping, joins, unions, parameters, dates and timestamps, inserts, updates, deletes, and invalid queries) and checks that they return expected results, value types, and error messages, plus JSON formatting stability.
 *   `test_json.cpp`: JSON string escaping and `\u` escapes.
-
 *   `test_robustness.cpp`: restarts after writes to missing collections, constraint violations, collection deletion and index changes; recovery from older logs; `LIMIT`; statement, comment, negative-number and string handling; timestamp and numeric comparisons; `_id` in `INSERT` and `UPDATE`.
+*   **SDD Verification (`tests/sdd/`):** `TissDBClass` and `TissQLClass` compile and link TissDB directly to verify storage CRUD and TissQL features empirically; run `make -C tests/sdd run`.
 
 `make test` runs the tests in a fresh `build/test_run` directory (tests create data directories in their working directory, and leftovers from an earlier run used to change the results) and exits with a non-zero status when any test fails. Some older tests still fail; they are not related to the features above.
 
@@ -199,7 +220,8 @@ The unit tests live in `tests/db/` and are built by `make test`. The tests for t
 *   **In-Memory Storage Model:** While a Write-Ahead Log ensures durability, the primary data structures (collections) are still held in-memory. The database must replay the WAL on startup to restore state.
 *   **Index contents are rebuilt at startup:** index definitions are saved, and their contents are rebuilt while the write-ahead log is replayed.
 *   **The write-ahead log is never compacted:** it holds every write since the database was created and is replayed in full on each start, so it grows without bound and startup time grows with it.
-*   **Fixed API tokens:** `static_test_token` (full access) and `read_only_token` are hard-coded.
+*   **Default Seeded API Tokens:** `TokenManager` supports `register_token(token, role)`, but ships seeded with well-known development tokens (`static_test_token` as `Admin` and `read_only_token` as `ReadOnly`).
+*   **Transport TLS & KMS:** `HttpsServer` validates certificate/key files and delegates to `HttpServer` rather than performing a full OpenSSL TLS handshake, and `KeyManagementSystem` uses a built-in authenticated stream cipher rather than an external FIPS/OpenSSL AEAD provider.
 *   **In-Progress Transaction Support:** The API includes endpoints for transactions, but the implementation is not yet complete.
 *   **No Replication or Sharding:** The database does not yet support replication or sharding.
 *   **SPARQL Scale:** SPARQL queries scan the database's `rdf_triples` collection and join with nested loops, which suits modest graphs; large graphs would need triple indexes and hash joins. Only the `SELECT` subset described above is supported.

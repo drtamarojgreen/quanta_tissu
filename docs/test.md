@@ -78,3 +78,34 @@ As a C++ developer, I want to reliably connect to TissDB.
 **Given** no TissDB server is running on "127.0.0.1" at port 8081
 **When** I attempt to use the C++ connector to run a "PING" command on port 8081
 **Then** the connector should fail with a connection error
+
+## 3. TissDB C++ Unit, SQL, and Robustness Suites (`tests/db/`)
+
+Run via `make -C tissdb test`. Key suites include:
+
+- `test_sql_features.cpp`: Standard SQL coverage (`DISTINCT`, `HAVING`, `ORDER BY` + `NULLS FIRST/LAST`, `LIMIT`/`OFFSET`, `CASE`, `CAST`, `COALESCE`/`NULLIF`, `LIKE`/`ILIKE`, `IN`/`BETWEEN`/`IS [NOT] NULL`, scalar/`IN`/`EXISTS` & correlated subqueries, CTEs (`WITH`), window functions, `UNION [ALL]`/`INTERSECT`/`EXCEPT`, `INNER`/`LEFT`/`RIGHT`/`FULL OUTER`/`CROSS JOIN`, `INSERT ... SELECT`, `ON CONFLICT`, `RETURNING`, DDL, views, `EXPLAIN`, and TCL).
+- `test_query_regression.cpp`: Golden TissQL result, type, and error regression suite.
+- `test_robustness.cpp`: Crash recovery, WAL replay, single-statement enforcement, stricter tokenization, `_id` handling, and timestamp comparison rules.
+- `test_parser.cpp` & `test_query_executor.cpp`: Parser, temporal literal/interval, and index-selection unit tests.
+- `test_rdf.cpp` & `test_sparql.cpp`: N-Triples parsing, `TripleStore` persistence, and SPARQL `SELECT` verification.
+- `test_wal.cpp`, `test_constraints.cpp`, `test_key_constraints.cpp`, `test_json.cpp`: Storage durability, constraint enforcement, and JSON escaping/parsing.
+
+## 4. Specification-Driven Development (SDD) Suites
+
+Structured after `drtamarojgreen/quanta_glia`, QuantaTissu provides two complementary C++ SDD verification suites enforcing **100% numeric empirical evidence** (`key = number`):
+
+1. **Unified Application SDD Suite (`tests/sdd/`):** Links TissDB directly into `bin/sorrel_test` and runs five verification cards (`SystemClass`, `TissDBClass`, `TissQLClass`, `RestrictionsClass`, `WebPlatformClass`) alongside `sorrel_checkouts.md` bypass review. See [`tests/sdd/README.md`](../tests/sdd/README.md).
+2. **Decorator-Driven SORREL Card Runner (`tests/sorrel/sdd/`):** Recursively discovers compiled card binaries under `cards/`, evaluates `@Is`/`@Needs` preconditions against `.facts` files (`environment.facts`, `web_platform.facts`, `validation.facts`), verifies numeric `@Results`, and writes timestamped reports to `reports/`. See [`tests/sorrel/sdd/README.md`](../tests/sorrel/sdd/README.md).
+
+```bash
+./tests/sdd/run_sdd_suite.sh        # Runs both SDD suites
+make -C tests/sdd run               # Unified C++ SDD suite
+make -C tests/sorrel/sdd run        # Decorator-driven SORREL suite
+```
+
+## 5. Evaluation, Hygiene, and Frontend Checks
+
+- `tests/web_platform/sdd_validation.py`: Validates web platform JS modules against empty catch blocks, deferred-work markers, and class-count limits.
+- `tests/evaluation/test_enforcer_rules.py`: Unit tests for output enforcer rules.
+- `tests/model/js/core/Matrix.test.js`: JavaScript `Matrix` math and error-handling tests (`node tests/model/js/core/Matrix.test.js`).
+- `quanta_tissu/tisslm/evaluation/full_fledged_workout10.py` & `full_fledged_workout11.py`: Advanced sampling (`Generator`) and knowledge-base retrieval (`KnowledgeBase`) workouts.
