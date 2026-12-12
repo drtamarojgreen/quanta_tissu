@@ -1,31 +1,24 @@
 // @Card: verify_process_continuity
 // @Situation Default
-// @Is api_available == true
-// @Results process_continued == true
+// @Is api_available == 1
+// @Is backend_running == 1
+// @Needs node_available == 1
+// @Results process_continued_score == 100
 
 // @Card: verify_log_integrity
 // @Situation Default
-// @Is api_available == true
-// @Results logs_consistent == true
+// @Is api_available == 1
+// @Is backend_running == 1
+// @Needs node_available == 1
+// @Results logs_consistent_score == 100
 
+#include <chrono>
 #include <iostream>
 #include <string>
-#include <cstdio>
-#include <memory>
-#include <array>
 #include <thread>
-#include <chrono>
+#include "../../../sdd/cpp/util/shell_utils.h"
 
-std::string exec(const char* cmd) {
-    std::array<char, 128> buffer;
-    std::string result;
-    std::unique_ptr<FILE, decltype(&pclose)> pipe(popen(cmd, "r"), pclose);
-    if (!pipe) return "error";
-    while (fgets(buffer.data(), buffer.size(), pipe.get()) != nullptr) {
-        result += buffer.data();
-    }
-    return result;
-}
+using Sorrel::Sdd::Util::executeCommand;
 
 int main(int argc, char** argv) {
     if (argc < 2) return 1;
@@ -33,39 +26,34 @@ int main(int argc, char** argv) {
     std::string api_cmd = "node ../../../web_platform/frontend/js/api/platform_api.js ";
 
     if (card == "verify_process_continuity") {
-        // Start analyzer process
-        exec((api_cmd + "execute_analyzer_start").c_str());
-
-        // Simulate tab switch by reloading state/rehydrating
+        executeCommand(api_cmd + "execute_analyzer_start");
         std::this_thread::sleep_for(std::chrono::seconds(2));
-        exec((api_cmd + "rehydrate").c_str());
+        executeCommand(api_cmd + "rehydrate");
 
-        // Verify it is still running in the canonical state
-        std::string res = exec((api_cmd + "get_task_status '\"analyzer\"'").c_str());
-        if (res.find("\"status\": \"running\"") != std::string::npos) {
-            std::cout << "process_continued = true" << std::endl;
-        }
+        auto res = executeCommand(api_cmd + "get_task_status '\"analyzer\"'");
+        int score = (res.output.find("\"status\": \"running\"") != std::string::npos) ? 100 : 0;
+        std::cout << "status_response_bytes = " << res.output.size() << std::endl;
+        std::cout << "process_continued_score = " << score << std::endl;
 
-        // Cleanup
-        exec((api_cmd + "execute_analyzer_stop").c_str());
+        executeCommand(api_cmd + "execute_analyzer_stop");
     } else if (card == "verify_log_integrity") {
-        exec((api_cmd + "execute_analyzer_start").c_str());
+        executeCommand(api_cmd + "execute_analyzer_start");
         std::this_thread::sleep_for(std::chrono::seconds(3));
 
-        std::string logs1 = exec((api_cmd + "get_task_status '\"analyzer\"'").c_str());
-
-        // Simulate reload
-        exec((api_cmd + "rehydrate").c_str());
+        auto logs1 = executeCommand(api_cmd + "get_task_status '\"analyzer\"'");
+        executeCommand(api_cmd + "rehydrate");
         std::this_thread::sleep_for(std::chrono::seconds(1));
 
-        std::string logs2 = exec((api_cmd + "get_task_status '\"analyzer\"'").c_str());
+        auto logs2 = executeCommand(api_cmd + "get_task_status '\"analyzer\"'");
+        int score = (logs2.output.find("\"logs\"") != std::string::npos &&
+                     logs2.output.size() >= logs1.output.size()) ? 100 : 0;
+        std::cout << "logs_before_bytes = " << logs1.output.size() << std::endl;
+        std::cout << "logs_after_bytes = " << logs2.output.size() << std::endl;
+        std::cout << "logs_consistent_score = " << score << std::endl;
 
-        // Very basic check: second log set should contain the first set (or be non-empty)
-        if (logs2.find("\"logs\"") != std::string::npos && logs2.length() >= logs1.length()) {
-            std::cout << "logs_consistent = true" << std::endl;
-        }
-
-        exec((api_cmd + "execute_analyzer_stop").c_str());
+        executeCommand(api_cmd + "execute_analyzer_stop");
+    } else {
+        return 1;
     }
     return 0;
 }

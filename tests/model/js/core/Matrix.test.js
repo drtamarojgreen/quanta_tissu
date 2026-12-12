@@ -11,11 +11,14 @@ function assert(condition, message) {
 }
 
 function assertThrows(fn, message) {
+    let threw = false;
     try {
         fn();
-        throw new Error("Expected function to throw an error, but it did not.");
     } catch (e) {
-        // Test passed
+        threw = Boolean(e);
+    }
+    if (!threw) {
+        throw new Error(message || "Expected function to throw an error, but it did not.");
     }
 }
 

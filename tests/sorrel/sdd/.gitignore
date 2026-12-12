@@ -1,4 +1,9 @@
 # Built by the Makefile in this directory
 /card_runner
+/card_runner.exe
+/reports/
 /cards/*
 !/cards/*.cpp
+!/cards/*/
+/cards/*/*
+!/cards/*/*.cpp

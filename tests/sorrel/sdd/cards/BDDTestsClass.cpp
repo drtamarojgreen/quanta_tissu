@@ -1,24 +1,14 @@
 // @Card: bdd_state_persistence
 // @Situation Default
-// @Is platform == linux
-// @Results persistence_verified == true
+// @Is api_available == 1
+// @Needs node_available == 1
+// @Results persistence_verified_score == 100
 
 #include <iostream>
 #include <string>
-#include <cstdio>
-#include <memory>
-#include <array>
+#include "../../../sdd/cpp/util/shell_utils.h"
 
-std::string exec(const char* cmd) {
-    std::array<char, 128> buffer;
-    std::string result;
-    std::unique_ptr<FILE, decltype(&pclose)> pipe(popen(cmd, "r"), pclose);
-    if (!pipe) return "error";
-    while (fgets(buffer.data(), buffer.size(), pipe.get()) != nullptr) {
-        result += buffer.data();
-    }
-    return result;
-}
+using Sorrel::Sdd::Util::executeCommand;
 
 int main(int argc, char** argv) {
     if (argc < 2) return 1;
@@ -26,16 +16,18 @@ int main(int argc, char** argv) {
     std::string api_cmd = "node ../../../web_platform/frontend/js/api/platform_api.js ";
 
     if (card == "bdd_state_persistence") {
-        exec((api_cmd + "clear_state").c_str());
-        exec((api_cmd + "switch_tab '\"playground\"'").c_str());
-        exec((api_cmd + "generate '\"Hello greenhouse\"'").c_str());
-        exec((api_cmd + "switch_tab '\"config\"'").c_str());
-        exec((api_cmd + "switch_tab '\"playground\"'").c_str());
+        executeCommand(api_cmd + "clear_state");
+        executeCommand(api_cmd + "switch_tab '\"playground\"'");
+        executeCommand(api_cmd + "generate '\"Hello greenhouse\"'");
+        executeCommand(api_cmd + "switch_tab '\"config\"'");
+        executeCommand(api_cmd + "switch_tab '\"playground\"'");
 
-        std::string res = exec((api_cmd + "get_module_state '\"ModelModule\"'").c_str());
-        if (res.find("\"lastPrompt\": \"Hello greenhouse\"") != std::string::npos) {
-            std::cout << "persistence_verified = true" << std::endl;
-        }
+        auto res = executeCommand(api_cmd + "get_module_state '\"ModelModule\"'");
+        int score = (res.output.find("\"lastPrompt\": \"Hello greenhouse\"") != std::string::npos) ? 100 : 0;
+        std::cout << "response_bytes = " << res.output.size() << std::endl;
+        std::cout << "persistence_verified_score = " << score << std::endl;
+    } else {
+        return 1;
     }
     return 0;
 }

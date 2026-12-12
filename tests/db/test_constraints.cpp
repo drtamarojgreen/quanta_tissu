@@ -37,6 +37,7 @@ TEST_CASE(CollectionUniqueConstraint) {
         success = true;
     } catch (const std::exception& e) {
         // No exception should be thrown here
+        std::cerr << "Unexpected exception inserting user1: " << e.what() << std::endl;
     }
     ASSERT_TRUE(success);
 
@@ -72,6 +73,7 @@ TEST_CASE(CollectionUniqueConstraint) {
         success = true;
     } catch (const std::exception& e) {
         // No exception should be thrown here
+        std::cerr << "Unexpected exception inserting user3: " << e.what() << std::endl;
     }
     ASSERT_TRUE(success);
 

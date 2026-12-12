@@ -93,12 +93,16 @@ class TissDBLiteClient:
         # For now, we'll create a basic one.
         if not os.path.exists(self.node_script_path):
             bridge_code = """
+const readline = require('readline');
 const { TissDBLite } = require('../../../lite/index.js');
 const db = new TissDBLite();
 
-process.stdin.on('data', (data) => {
+const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+rl.on('line', (line) => {
+    const trimmed = line.trim();
+    if (!trimmed) return;
     try {
-        const command = JSON.parse(data.toString());
+        const command = JSON.parse(trimmed);
         let result;
         switch (command.action) {
             case 'createCollection':
@@ -135,15 +139,13 @@ process.stdin.on('data', (data) => {
             default:
                 throw new Error(`Unknown action: ${command.action}`);
         }
-        process.stdout.write(JSON.stringify(result) + '\n');
+        process.stdout.write(JSON.stringify(result) + '\\n');
     } catch (e) {
-        process.stderr.write(JSON.stringify({ status: 'error', message: e.message }) + '\n');
+        process.stdout.write(JSON.stringify({ status: 'error', message: e.message }) + '\\n');
     }
 });
 """
-            with open(self.node_script_path, "w") as f:
-                f.write(bridge_code)
-            with open(self.node_script_path, "w") as f:
+            with open(self.node_script_path, "w", encoding="utf-8") as f:
                 f.write(bridge_code)
 
     def ensure_db_setup(self, collections: list):

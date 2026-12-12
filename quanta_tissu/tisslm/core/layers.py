@@ -378,7 +378,7 @@ class MoE:
         top_k_weights /= np.sum(top_k_weights, axis=-1, keepdims=True)
 
         final_output = np.zeros_like(x)
-        expert_caches = [{} for _ in range(self.num_experts)]
+        expert_caches = []
 
         # This is a simplified implementation. A real implementation would be more efficient.
         for i in range(batch_size):
@@ -387,6 +387,7 @@ class MoE:
                     expert = self.experts[k_idx]
                     expert_out, expert_cache = expert(x[i:i+1, j:j+1, :])
                     final_output[i, j, :] += weight * expert_out.squeeze()
+                    expert_caches.append((i, j, int(k_idx), float(weight), expert_out, expert_cache))
                     # This caching is incorrect for backward pass, needs rework
                     # For simplicity, we will assume a simplified backward pass for now
         
@@ -396,7 +397,7 @@ class MoE:
             'routing_logits': routing_logits,
             'top_k_indices': top_k_indices,
             'top_k_weights': top_k_weights,
-            'expert_caches': expert_caches # This is not correctly populated
+            'expert_caches': expert_caches
         }
         return final_output, cache
 
@@ -404,7 +405,26 @@ class MoE:
         # This is a placeholder for the backward pass, which is complex.
         # A full implementation would require careful handling of gradients for the router and experts.
         # For now, we'll just pass the gradient back to the input.
-        return np.zeros_like(cache['x'])
+        x = cache['x']
+        d_x = np.zeros_like(x)
+        d_router_weights = np.zeros_like(cache['routing_weights'])
+
+        for i, j, k_idx, weight, expert_out, expert_cache in cache.get('expert_caches', []):
+            grad_slice = d_out[i:i+1, j:j+1, :]
+            d_router_weights[i, j, k_idx] += float(np.sum(grad_slice * expert_out))
+            expert = self.experts[k_idx]
+            if hasattr(expert, 'backward'):
+                d_expert_in = expert.backward(grad_slice * weight, expert_cache)
+                d_x[i:i+1, j:j+1, :] += d_expert_in
+            else:
+                d_x[i:i+1, j:j+1, :] += grad_slice * weight
+
+        if hasattr(self.router, 'backward'):
+            d_x_router = self.router.backward(d_router_weights, x, cache['routing_logits'])
+            if d_x_router is not None and d_x_router.shape == d_x.shape:
+                d_x += d_x_router
+
+        return d_x
 
 
     def parameters(self):

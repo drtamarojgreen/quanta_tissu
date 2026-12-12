@@ -135,11 +135,12 @@ class TestModelExtended(unittest.TestCase):
         vocab_size = self.config['vocab_size']
         top_p = 0.9
 
-        # Create logits where one token (index 42) has a very high probability (e.g., > 0.9)
+        target_token_id = 37
+        # Create logits where one token (target_token_id) has a very high probability (e.g., > 0.9)
         # and other tokens have low probabilities.
         # With top_p = 0.9, only the token with the highest probability should be in the nucleus.
         mock_logits = np.zeros((1, 1, vocab_size))
-        mock_logits[0, 0, 42] = 10.0  # High logit for token 42, giving it a high probability after softmax
+        mock_logits[0, 0, target_token_id] = 10.0  # High logit for target token, giving it a high probability after softmax
         mock_logits[0, 0, 55] = 1.0   # Lower logit for another token
 
         # Mock the forward pass for the prompt and for the new token generation
@@ -150,24 +151,24 @@ class TestModelExtended(unittest.TestCase):
 
         # Mock the model's forward pass to return our crafted logits at the last position
         mock_logits_for_prompt = np.zeros((1, len(prompt_tokens), vocab_size))
-        mock_logits_for_prompt[0, -1, 42] = 10.0
+        mock_logits_for_prompt[0, -1, target_token_id] = 10.0
         mock_logits_for_prompt[0, -1, 55] = 1.0
         self.model.model.forward = MagicMock(return_value=(mock_logits_for_prompt, None, None))
 
         # Even with a nucleus of one, the implementation uses np.random.choice, so we mock it.
-        with unittest.mock.patch('numpy.random.choice', return_value=42) as mock_choice:
+        with unittest.mock.patch('numpy.random.choice', return_value=target_token_id) as mock_choice:
             generated_tokens = self.model.sample(prompt_tokens, n_new_tokens, method="nucleus", top_p=top_p)
 
             # Verify that the probabilities passed to choice were correct
             self.assertTrue(mock_choice.called)
             args, kwargs = mock_choice.call_args
             passed_probs = kwargs['p']
-            # The nucleus should contain only token 42
-            self.assertAlmostEqual(passed_probs[42], 1.0)
+            # The nucleus should contain only target_token_id
+            self.assertAlmostEqual(passed_probs[target_token_id], 1.0)
             self.assertAlmostEqual(np.sum(passed_probs), 1.0)
 
 
-        expected_token = [42]
+        expected_token = [target_token_id]
         self.assertEqual(generated_tokens, expected_token, "Generated token with top-p sampling is incorrect.")
 
     def test_generate_with_empty_prompt(self):

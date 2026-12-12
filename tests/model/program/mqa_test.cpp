@@ -28,7 +28,8 @@ void test_mqa_concatenate_bug() {
             past_k({0, h, s, 0}) = 1.0f; // Fill one dimension to check later
         }
     }
-    k_new({0, 0, 0, 0}) = 999.0f; // The value we expect to be broadcast
+    constexpr float kExpectedBroadcastValue = 777.0f;
+    k_new({0, 0, 0, 0}) = kExpectedBroadcastValue; // The value we expect to be broadcast
 
     // 2. The Operation That Fails: Concatenate along axis 2 (sequence length)
     Matrix result = Matrix::concatenate(past_k, k_new, 2);
@@ -41,10 +42,10 @@ void test_mqa_concatenate_bug() {
     bool broadcast_successful = true;
     for (size_t h = 0; h < 8; ++h) {
         float value_at_new_token = result({0, h, 5, 0});
-        if (value_at_new_token != 999.0f) {
+        if (value_at_new_token != kExpectedBroadcastValue) {
             broadcast_successful = false;
             std::cerr << "[  FAILED  ] Data was not broadcast correctly to head " << h 
-                      << ". Expected 999.0, but got " << value_at_new_token << std::endl;
+                      << ". Expected " << kExpectedBroadcastValue << ", but got " << value_at_new_token << std::endl;
             break; 
         }
     }

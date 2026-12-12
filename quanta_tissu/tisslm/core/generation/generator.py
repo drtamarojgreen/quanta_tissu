@@ -343,9 +343,63 @@ class Generator:
         Generates a sequence of tokens using speculative sampling.
         This is a placeholder and currently defaults to greedy sampling.
         """
-        logger.warning("Speculative sampling is not fully implemented and defaults to greedy sampling.")
-        config.method = 'greedy'
-        return self.sample([prompt_tokens], n_new_tokens, config, **kwargs)[0]
+        if draft_model is None or not hasattr(draft_model, "forward"):
+            config.method = 'greedy'
+            return self.sample([prompt_tokens], n_new_tokens, config, **kwargs)[0]
+
+        gamma = int(kwargs.get("gamma", 4))
+        temp = max(float(getattr(config, "temperature", 1.0) or 1.0), 1e-6)
+        current_tokens = list(prompt_tokens)
+        generated = []
+
+        def _probs(model_obj, seq):
+            out = model_obj.forward(np.array([seq]))
+            logits = out[0] if isinstance(out, tuple) else out
+            last_logits = np.asarray(logits[0, -1], dtype=np.float64) / temp
+            shifted = last_logits - np.max(last_logits)
+            exp_l = np.exp(shifted)
+            return exp_l / np.sum(exp_l)
+
+        while len(generated) < n_new_tokens:
+            step_gamma = min(gamma, n_new_tokens - len(generated))
+            draft_tokens = []
+            draft_probs = []
+            seq = list(current_tokens)
+            for _ in range(step_gamma):
+                q = _probs(draft_model, seq)
+                tok = int(np.argmax(q)) if config.method == 'greedy' else int(np.random.choice(len(q), p=q))
+                draft_tokens.append(tok)
+                draft_probs.append(q)
+                seq.append(tok)
+
+            accepted = 0
+            for idx, tok in enumerate(draft_tokens):
+                p = _probs(self.model, current_tokens)
+                q = draft_probs[idx]
+                q_tok = max(float(q[tok]), 1e-12)
+                accept_prob = min(1.0, float(p[tok]) / q_tok)
+                if np.random.random() < accept_prob:
+                    current_tokens.append(tok)
+                    generated.append(tok)
+                    accepted += 1
+                    if len(generated) >= n_new_tokens:
+                        break
+                else:
+                    residual = np.maximum(0.0, p - q)
+                    res_sum = float(np.sum(residual))
+                    adj_p = (residual / res_sum) if res_sum > 1e-12 else p
+                    corrected = int(np.random.choice(len(adj_p), p=adj_p))
+                    current_tokens.append(corrected)
+                    generated.append(corrected)
+                    break
+
+            if accepted == step_gamma and len(generated) < n_new_tokens:
+                p_bonus = _probs(self.model, current_tokens)
+                bonus_tok = int(np.argmax(p_bonus)) if config.method == 'greedy' else int(np.random.choice(len(p_bonus), p=p_bonus))
+                current_tokens.append(bonus_tok)
+                generated.append(bonus_tok)
+
+        return generated[:n_new_tokens]
 
     def sample_with_context(self, query: str, documents: list, n_new_tokens: int, config: GenerationConfig, **kwargs):
         """

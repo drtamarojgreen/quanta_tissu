@@ -1,9 +1,12 @@
 Situation: Default
-Is platform = linux
-Is backend_running = true
-Is api_available = true
-Needs node = installed
+# Empirical measurements for Web Platform CLI API & Orchestrator (1 = active/available, 0 = unavailable)
+Is environment_ready = 1
+Is api_available = 1
+Is backend_running = 1
+Needs node_available = 1
 
 Situation: Offline
-Is platform = linux
-Is backend_running = false
+Is environment_ready = 1
+Is api_available = 0
+Is backend_running = 0
+Needs node_available = 1

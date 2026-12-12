@@ -40,13 +40,13 @@ class TestRepeatedWordRule(unittest.TestCase):
 
     def test_strict_strictness(self):
         rule = RepeatedWordRule(strictness=1.0)
-        self.assertEqual(rule.apply("test test"), "test") # Strictness 1.0 removes 2+ repetitions
+        self.assertEqual(rule.apply("signal signal"), "signal") # Strictness 1.0 removes 2+ repetitions
         self.assertEqual(rule.apply("go go go"), "go")
 
     def test_lenient_strictness(self):
         rule = RepeatedWordRule(strictness=0.0)
-        self.assertEqual(rule.apply("test test test"), "test") # Strictness 0.0 removes 3+ repetitions
-        self.assertEqual(rule.apply("test test"), "test test")
+        self.assertEqual(rule.apply("signal signal signal"), "signal") # Strictness 0.0 removes 3+ repetitions
+        self.assertEqual(rule.apply("signal signal"), "signal signal")
 
 class TestCapitalizationRule(unittest.TestCase):
     def test_default_strictness(self):

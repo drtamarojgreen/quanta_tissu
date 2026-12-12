@@ -26,9 +26,13 @@ class TestModelUpdates(unittest.TestCase):
         }
         self.model = QuantaTissu(self.config)
 
-    def test_placeholder_for_new_feature(self):
+    def test_new_feature_flag_and_forward(self):
         """A placeholder test for a new feature."""
         self.assertTrue(self.model.config.get('new_feature_flag'))
+        sample_tokens = np.array([[1, 2, 3, 4]], dtype=int)
+        logits = self.model.forward(sample_tokens)[0]
+        self.assertEqual(logits.shape, (1, 4, self.config['vocab_size']))
+        self.assertTrue(np.all(np.isfinite(logits)))
 
     @patch('quanta_tissu.tisslm.core.model.AttentionLayer')
     def test_attention_mechanism_with_new_logic(self, MockAttentionLayer):

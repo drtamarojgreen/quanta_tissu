@@ -11,7 +11,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 from web_platform.backend.managers.task_manager import task_manager, ProcessTask
 from web_platform.backend.handlers.task_handler import handle_tasks
 
-class StubHandler:
+class MockRequestHandler:
     def __init__(self):
         self.response_status = None
         self.response_headers = {}
@@ -108,19 +108,19 @@ class TestTaskEdgeCases(unittest.TestCase):
 
     def test_handler_missing_post_parameters(self):
         # Missing task_id
-        handler = StubHandler()
+        handler = MockRequestHandler()
         res = handle_tasks(handler, '/api/processes', {'command': 'echo 1'}, 'POST')
         self.assertTrue(res)
         self.assertEqual(handler.response_status, 400)
 
         # Missing command
-        handler = StubHandler()
+        handler = MockRequestHandler()
         res = handle_tasks(handler, '/api/processes', {'task_id': 't'}, 'POST')
         self.assertTrue(res)
         self.assertEqual(handler.response_status, 400)
 
     def test_handler_get_non_existent_process(self):
-        handler = StubHandler()
+        handler = MockRequestHandler()
         res = handle_tasks(handler, '/api/processes/non_existent_id', {}, 'GET')
         self.assertTrue(res)
         self.assertEqual(handler.response_status, 404)
@@ -130,7 +130,7 @@ class TestTaskEdgeCases(unittest.TestCase):
         self.tm.start_process('verify_task', 'shell', 'echo testing verification')
         time.sleep(0.2)
 
-        handler = StubHandler()
+        handler = MockRequestHandler()
         res = handle_tasks(handler, '/api/processes/verify/verify_task', {}, 'GET')
         self.assertTrue(res)
         self.assertEqual(handler.response_status, 200)
@@ -142,7 +142,7 @@ class TestTaskEdgeCases(unittest.TestCase):
         self.assertTrue(resp['log_continuity'])
 
         # Test verification for non-existent task
-        handler = StubHandler()
+        handler = MockRequestHandler()
         res = handle_tasks(handler, '/api/processes/verify/does_not_exist', {}, 'GET')
         self.assertTrue(res)
         self.assertEqual(handler.response_status, 200)
@@ -154,7 +154,7 @@ class TestTaskEdgeCases(unittest.TestCase):
         self.tm.start_process('legacy_task', 'shell', 'echo legacy')
         time.sleep(0.2)
 
-        handler = StubHandler()
+        handler = MockRequestHandler()
         res = handle_tasks(handler, '/api/tasks/legacy_task', {}, 'GET')
         self.assertTrue(res)
         self.assertEqual(handler.response_status, 200)

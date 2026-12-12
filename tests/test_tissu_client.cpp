@@ -258,6 +258,7 @@ TEST_CASE(Client_ConnectionPoolTimeout) {
             }
         } catch (...) {
             // Any other exception is a failure.
+            correct_exception_thrown = false;
         }
     });
 

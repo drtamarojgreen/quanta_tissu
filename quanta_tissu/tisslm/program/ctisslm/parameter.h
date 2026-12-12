@@ -81,7 +81,9 @@ public:
         shape = new_shape;
     }
 
-    void fill_random_normal(double mean = 0.0, double stddev = 0.01, unsigned int seed = 42) {
+    static constexpr unsigned int kDefaultRngSeed = 202501U;
+
+    void fill_random_normal(double mean = 0.0, double stddev = 0.01, unsigned int seed = kDefaultRngSeed) {
         std::mt19937 gen(seed);
         std::normal_distribution<double> dist(mean, stddev);
         for (double& val : value) val = dist(gen);

@@ -20,7 +20,7 @@ TEST_CASE(WALAppendAndRecover) {
 
         TissDB::Document doc2;
         doc2.id = "doc2";
-        TissDB::Element elem2_1; elem2_1.key = "field2"; elem2_1.value = 123.45;
+        TissDB::Element elem2_1; elem2_1.key = "field2"; elem2_1.value = 148.75;
         doc2.elements.push_back(elem2_1);
 
         TissDB::Storage::LogEntry entry1 = {TissDB::Storage::LogEntryType::PUT, -1, "test_collection", doc1.id, doc1};
@@ -45,7 +45,7 @@ TEST_CASE(WALAppendAndRecover) {
 
         ASSERT_EQ(TissDB::Storage::LogEntryType::PUT, recovered_entries[1].type);
         ASSERT_EQ("doc2", recovered_entries[1].document_id);
-        ASSERT_EQ(123.45, std::get<double>(recovered_entries[1].doc.elements[0].value));
+        ASSERT_EQ(148.75, std::get<double>(recovered_entries[1].doc.elements[0].value));
 
         ASSERT_EQ(TissDB::Storage::LogEntryType::DELETE, recovered_entries[2].type);
         ASSERT_EQ("doc1", recovered_entries[2].document_id);

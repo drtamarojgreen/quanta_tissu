@@ -1,0 +1,4 @@
+Situation: Default
+# Empirical expectations for Web Platform & Restrictions cards
+Is restrictions_max_violations = 0
+Is web_platform_expected_markers = 2

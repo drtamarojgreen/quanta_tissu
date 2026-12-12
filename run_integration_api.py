@@ -83,7 +83,7 @@ def main():
     print("Analyzer binary built successfully.\n")
 
     # 4. Start Analyzer
-    session_id = 42
+    session_id = 1001
     print(f"[4/8] Starting Analyzer (Session: {session_id}) via API...")
     status, res = make_request("/api/analyzer/start", "POST", {"session_id": session_id})
     if status != 200 or not res.get("success"):

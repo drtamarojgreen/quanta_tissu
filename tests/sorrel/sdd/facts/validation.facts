@@ -1,0 +1,9 @@
+Situation: Default
+Is environment_ready = 1
+Is compiler_available = 1
+Is network_available_count = 1
+
+Situation: LowResources
+Is environment_ready = 1
+Is disk_space_low = 1
+Is network_available_count = 0

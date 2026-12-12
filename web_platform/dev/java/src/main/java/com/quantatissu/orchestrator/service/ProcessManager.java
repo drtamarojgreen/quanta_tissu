@@ -68,7 +68,8 @@ public class ProcessManager {
             field.setAccessible(true);
             info.pid = (Integer) field.get(process);
         } catch (Exception e) {
-            // Fallback for non-Unix or restricted environments if necessary
+            info.pid = -1;
+            System.err.println("Could not retrieve PID for task " + taskId + ": " + e.getMessage());
         }
 
         processes.put(taskId, info);

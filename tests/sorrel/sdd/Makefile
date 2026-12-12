@@ -1,31 +1,39 @@
-# Builds the SDD card runner and every verification card, then runs them.
+# Builds the SORREL SDD card runner and every verification card recursively.
 #
-#   make            compile card_runner and cards/*.cpp
-#   make run        compile, then run all cards against facts/web_platform.facts
-#   make run FACTS=facts/other.facts
+#   make                                 compile card_runner and all cards/**/*.cpp
+#   make run                             compile and run against facts/environment.facts
+#   make run FACTS=facts/web_platform.facts
+#   make list                            list all discovered cards
 #   make clean
-#
-# card_runner only runs cards that are compiled, so always build with make.
 
 CXX      ?= g++
-CXXFLAGS ?= -std=c++17 -O1 -Wall -Wextra
+CXXFLAGS ?= -std=c++17 -O1 -Wall -Wextra -I../cpp/util -I../../sdd/cpp/util
+EXT      ?=
 
-CARD_SOURCES := $(wildcard cards/*.cpp)
-CARD_BINARIES := $(CARD_SOURCES:.cpp=)
-FACTS ?= facts/web_platform.facts
+ifeq ($(OS),Windows_NT)
+  EXT = .exe
+endif
 
-all: card_runner $(CARD_BINARIES)
+UTIL_SRCS     := ../cpp/util/string_utils.cpp
+CARD_SOURCES  := $(wildcard cards/*.cpp) $(wildcard cards/*/*.cpp)
+CARD_BINARIES := $(patsubst %.cpp,%$(EXT),$(CARD_SOURCES))
+FACTS         ?= facts/environment.facts
 
-card_runner: card_runner.cpp
-	$(CXX) $(CXXFLAGS) $< -o $@
+all: card_runner$(EXT) $(CARD_BINARIES)
 
-cards/%: cards/%.cpp
+card_runner$(EXT): card_runner.cpp $(UTIL_SRCS)
+	$(CXX) $(CXXFLAGS) $^ -o $@
+
+cards/%$(EXT): cards/%.cpp
 	$(CXX) $(CXXFLAGS) $< -o $@
 
 run: all
-	./card_runner $(FACTS)
+	./card_runner$(EXT) $(FACTS)
+
+list: card_runner$(EXT)
+	./card_runner$(EXT) --list
 
 clean:
-	rm -f card_runner $(CARD_BINARIES)
+	rm -f card_runner$(EXT) $(CARD_BINARIES)
 
-.PHONY: all run clean
+.PHONY: all run list clean

@@ -6,8 +6,9 @@
 //
 // Deliberate changes since then (update this list when changing a golden):
 //  * LIMIT is applied; it used to be parsed and ignored.
-//  * Text after the end of a statement is an error. HAVING is not implemented,
-//    and used to be ignored silently, returning groups that fail the condition.
+//  * Text after the end of a statement is an error.
+//  * Standard SQL features implemented: unary NOT, STDDEV, HAVING, DISTINCT,
+//    LEFT JOIN unmatched-row alias qualification, and DDL (DROP TABLE).
 #include "test_framework.h"
 #include "../../tissdb/storage/lsm_tree.h"
 #include "../../tissdb/query/parser.h"
@@ -213,7 +214,8 @@ const std::vector<Case>& cases() {
   p2 {name=s'Headphones'}
   p6 {name=s'O'Brien Lamp'})golden"},
         {{"SELECT name FROM products WHERE NOT active"}, {}, R"golden(> SELECT name FROM products WHERE NOT active
-ERROR: Unexpected token in expression)golden"},
+1 row(s)
+  p3 {name=s'Desk'})golden"},
         {{"SELECT name FROM products WHERE active = true"}, {}, R"golden(> SELECT name FROM products WHERE active = true
 5 row(s)
   p1 {name=s'Laptop'}
@@ -267,16 +269,22 @@ ERROR: Unexpected token in expression)golden"},
 1 row(s)
   aggregate {SUM(price)=n2004.49, AVG(price)=n334.081666666667, MIN(price)=n45, MAX(price)=n1200})golden"},
         {{"SELECT STDDEV(price) FROM products"}, {}, R"golden(> SELECT STDDEV(price) FROM products
-ERROR: Expected token FROM but got ()golden"},
+1 row(s)
+  aggregate {stddev=n399.430404885785})golden"},
         {{"SELECT category, COUNT(name), SUM(stock) FROM products GROUP BY category"}, {}, R"golden(> SELECT category, COUNT(name), SUM(stock) FROM products GROUP BY category
 3 row(s)
   electronics {category=s'electronics', COUNT(name)=n3, SUM(stock)=n85}
   furniture {category=s'furniture', COUNT(name)=n2, SUM(stock)=n12}
   lighting {category=s'lighting', COUNT(name)=n1, SUM(stock)=n7})golden"},
         {{"SELECT brand, SUM(price) FROM products GROUP BY brand HAVING SUM(price) > 300"}, {}, R"golden(> SELECT brand, SUM(price) FROM products GROUP BY brand HAVING SUM(price) > 300
-ERROR: Unexpected 'HAVING' after the end of the statement; send one statement per query)golden"},
+2 row(s)
+  TechGear {brand=s'TechGear', SUM(price)=n1200}
+  WoodWorks {brand=s'WoodWorks', SUM(price)=n470})golden"},
         {{"SELECT DISTINCT category FROM products"}, {}, R"golden(> SELECT DISTINCT category FROM products
-ERROR: Expected token FROM but got category)golden"},
+3 row(s)
+  p1 {category=s'electronics'}
+  p3 {category=s'furniture'}
+  p6 {category=s'lighting'})golden"},
         {{"SELECT * FROM products JOIN brands ON products.brand = brands.brand"}, {}, R"golden(> SELECT * FROM products JOIN brands ON products.brand = brands.brand
 5 row(s)
   p1_b1 {products._id=s'p1', products.name=s'Laptop', products.brand=s'TechGear', products.category=s'electronics', products.price=n1200, products.stock=n5, products.active=true, brands._id=s'b1', brands.brand=s'TechGear', brands.country=s'US'}
@@ -285,7 +293,8 @@ ERROR: Expected token FROM but got category)golden"},
   p4_b3 {products._id=s'p4', products.name=s'Chair', products.brand=s'WoodWorks', products.category=s'furniture', products.price=n120, products.stock=n12, products.active=true, brands._id=s'b3', brands.brand=s'WoodWorks', brands.country=s'SE'}
   p5_b2 {products._id=s'p5', products.name=s'Speaker', products.brand=s'AudioPhonic', products.category=s'electronics', products.price=n89.5, products.stock=n30, products.active=true, brands._id=s'b2', brands.brand=s'AudioPhonic', brands.country=s'DE'})golden"},
         {{"SELECT * FROM products LEFT JOIN brands ON products.brand = brands.brand WHERE products.category = 'lighting'"}, {}, R"golden(> SELECT * FROM products LEFT JOIN brands ON products.brand = brands.brand WHERE products.category = 'lighting'
-0 row(s))golden"},
+1 row(s)
+  p6 {products._id=s'p6', products.name=s'O'Brien Lamp', products.brand=s'Lumen', products.category=s'lighting', products.price=n45, products.stock=n7, products.active=true})golden"},
         {{"SELECT name FROM products WHERE brand = 'Lumen' UNION SELECT name FROM products WHERE stock = 0"}, {}, R"golden(> SELECT name FROM products WHERE brand = 'Lumen' UNION SELECT name FROM products WHERE stock = 0
 2 row(s)
   p3 {name=s'Desk'}
@@ -361,7 +370,8 @@ ERROR: Expected token FROM but got products)golden"},
         {{"SELECT * products"}, {}, R"golden(> SELECT * products
 ERROR: Expected token FROM but got products)golden"},
         {{"DROP TABLE products"}, {}, R"golden(> DROP TABLE products
-ERROR: Unsupported statement type)golden"},
+1 row(s)
+  summary {table=s'products', dropped=true})golden"},
         {{"select name from products where price > 1000"}, {}, R"golden(> select name from products where price > 1000
 1 row(s)
   p1 {name=s'Laptop'})golden"},

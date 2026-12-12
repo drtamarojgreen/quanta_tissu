@@ -72,7 +72,13 @@ class KnowledgeBase:
             }
 
             # Add to local cache
-            self._local_document_cache.append({'text': chunk_text, 'embedding': embedding})
+            self._local_document_cache.append({
+                'text': chunk_text,
+                'embedding': embedding,
+                'source': chunk_metadata['source'],
+                'timestamp': datetime.utcnow(),
+                'metadata': chunk_metadata,
+            })
 
             if not self.connected:
                 logger.warning("Cannot add document to DB: KnowledgeBase is not connected. Document added to local cache only.")
@@ -215,7 +221,7 @@ class KnowledgeBase:
                 # Attempt to get all documents from the database for stats calculation
                 all_docs_data = self.db_client.get_all_documents('knowledge')
                 if all_docs_data:
-                    documents_to_analyze = [doc['text'] for doc in all_docs_data]
+                    documents_to_analyze = list(all_docs_data)
                     logger.info(f"Analyzing {len(documents_to_analyze)} documents from TissDB for stats.")
                 else:
                     logger.warning("No documents retrieved from TissDB for stats. Using local cache.")
@@ -225,7 +231,7 @@ class KnowledgeBase:
                 logger.error(f"Unexpected error during TissDB stats retrieval: {e}. Using local cache for stats.", exc_info=True)
         
         if not documents_to_analyze and self._local_document_cache:
-            documents_to_analyze = [d['text'] for d in self._local_document_cache]
+            documents_to_analyze = list(self._local_document_cache)
             logger.info(f"Analyzing {len(documents_to_analyze)} documents from local cache for stats.")
 
         if not documents_to_analyze:
@@ -240,7 +246,8 @@ class KnowledgeBase:
         total_tokens = 0
         sources = set()
 
-        for doc_text in documents_to_analyze:
+        for doc_entry in documents_to_analyze:
+            doc_text = doc_entry.get('text', '') if isinstance(doc_entry, dict) else str(doc_entry)
             # Simple tokenization by splitting on whitespace
             tokens = doc_text.split()
             total_tokens += len(tokens)
@@ -248,7 +255,16 @@ class KnowledgeBase:
             # For now, we'll assume 'source' is part of the metadata if available, or default.
             # This part needs refinement if metadata is not directly accessible here.
             # For now, we'll just use a placeholder for sources.
-            sources.add('unknown' if 'source' not in doc_text else 'known') # Placeholder
+            source_val = None  # Placeholder
+            if isinstance(doc_entry, dict):
+                meta = doc_entry.get('metadata') if isinstance(doc_entry.get('metadata'), dict) else {}
+                source_val = doc_entry.get('source') or meta.get('source')
+            if not source_val:
+                for tok in tokens:
+                    if tok.lower().startswith('source:'):
+                        source_val = tok.split(':', 1)[1].strip() or None
+                        break
+            sources.add(source_val if source_val else 'local_cache')
 
         average_document_length = total_tokens / total_documents if total_documents > 0 else 0
 

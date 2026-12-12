@@ -167,7 +167,7 @@ private:
 
 // --- TissValue Method Implementations ---
 std::string TissValue::toQueryString() const {
-    // ... (same as before)
+    // Serialize typed variant into a TissQL literal string
     return std::visit([](auto&& arg) -> std::string {
         using T = std::decay_t<decltype(arg)>;
         if constexpr (std::is_same_v<T, std::nullptr_t>) return "null";
@@ -259,7 +259,7 @@ std::unique_ptr<TissuResult> TissuSession::run(const std::string& query) {
 }
 
 std::unique_ptr<TissuResult> TissuSession::run(const std::string& query, const std::map<std::string, TissValue>& params) {
-    // ... (same as before)
+    // Serialize typed variant into a TissQL literal string
     std::string final_query = query;
     std::vector<std::pair<std::string, TissValue>> sorted_params(params.begin(), params.end());
     std::sort(sorted_params.begin(), sorted_params.end(),
@@ -291,8 +291,10 @@ TissuTransaction::~TissuTransaction() {
     if (is_active_) {
         try {
             rollback();
-        } catch (const std::exception&) {
-            // Cannot log here easily and should not throw from a destructor.
+        } catch (const std::exception& e) {
+            // Cannot throw from a destructor; mark inactive and report to stderr.
+            is_active_ = false;
+            std::cerr << "TissuTransaction destructor rollback failed: " << e.what() << std::endl;
         }
     }
 }

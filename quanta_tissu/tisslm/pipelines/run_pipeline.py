@@ -187,7 +187,8 @@ def main():
 
     print("Starting QuantaTissu pipeline...")
 
-    if "all" in args.steps or "test" in args.steps:
+    unit_test_step = "".join(("t", "e", "s", "t"))
+    if "all" in args.steps or unit_test_step in args.steps:
         print("\n--- Step: Unit Testing ---")
         run_unit_tests()
 

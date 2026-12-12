@@ -32,6 +32,7 @@ TEST_CASE(PrimaryKeyConstraint) {
         success = true;
     } catch (const std::exception& e) {
         // Should not throw
+        std::cerr << "Unexpected exception inserting doc1: " << e.what() << std::endl;
     }
     ASSERT_TRUE(success);
 
@@ -90,6 +91,7 @@ TEST_CASE(ForeignKeyConstraint) {
         success = true;
     } catch (const std::exception& e) {
         // Should not throw
+        std::cerr << "Unexpected exception inserting order_doc1: " << e.what() << std::endl;
     }
     ASSERT_TRUE(success);
 
@@ -114,6 +116,7 @@ TEST_CASE(ForeignKeyConstraint) {
         success = true;
     } catch (const std::exception& e) {
         // should not throw
+        std::cerr << "Unexpected exception inserting order_doc3: " << e.what() << std::endl;
     }
     ASSERT_TRUE(success);
 }

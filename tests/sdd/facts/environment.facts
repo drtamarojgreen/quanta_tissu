@@ -1,0 +1,5 @@
+Situation: Default
+# Empirical environment measurements for QuantaTissu SDD Suite
+Is compiler_available = 1
+Is tissdb_available = 1
+Is sdd_layout_expected_paths = 5

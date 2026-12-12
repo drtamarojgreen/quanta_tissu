@@ -5,7 +5,8 @@ namespace TissDB {
 namespace Auth {
 
 TokenManager::TokenManager() {
-    // Constructor
+    token_roles_["static_test_token"] = Role::Admin;
+    token_roles_["read_only_token"] = Role::ReadOnly;
 }
 
 TokenManager::~TokenManager() {
@@ -18,10 +19,24 @@ std::string TokenManager::generate_token() {
     return "static_test_token";
 }
 
+void TokenManager::register_token(const std::string& token, Role role) {
+    if (!token.empty()) {
+        token_roles_[token] = role;
+    }
+}
+
+Role TokenManager::get_role(const std::string& token) const {
+    auto it = token_roles_.find(token);
+    if (it != token_roles_.end()) {
+        return it->second;
+    }
+    return Role::NoAccess;
+}
+
 bool TokenManager::validate_token(const std::string& token) const {
     // In a real implementation, this would check against a secure store of tokens.
     // For now, we'll accept a few static tokens for predictable testing.
-    return token == "static_test_token" || token == "read_only_token";
+    return token_roles_.find(token) != token_roles_.end();
 }
 
 } // namespace Auth

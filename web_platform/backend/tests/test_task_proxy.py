@@ -10,7 +10,7 @@ sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '.
 from web_platform.backend.handlers.task_handler import handle_tasks
 from web_platform.backend.managers.task_manager import task_manager
 
-class StubHandler:
+class MockRequestHandler:
     def __init__(self):
         self.response_status = None
         self.response_headers = {}
@@ -32,13 +32,13 @@ class TestTaskHandler(unittest.TestCase):
         task_manager.processes.clear()
 
     def test_processes_route_not_matched(self):
-        handler = StubHandler()
+        handler = MockRequestHandler()
         # Unmatched routes should return False
         result = handle_tasks(handler, '/api/unmatched', {}, 'GET')
         self.assertFalse(result)
 
     def test_start_process_post(self):
-        handler = StubHandler()
+        handler = MockRequestHandler()
         data = {
             'task_id': 'test_post_task',
             'command': 'echo hello',
@@ -57,7 +57,7 @@ class TestTaskHandler(unittest.TestCase):
         # Manually seed task_manager
         task_manager.start_process('task_1', 'shell', 'echo 1')
         
-        handler = StubHandler()
+        handler = MockRequestHandler()
         result = handle_tasks(handler, '/api/processes', {}, 'GET')
         self.assertTrue(result)
         self.assertEqual(handler.response_status, 200)
@@ -70,7 +70,7 @@ class TestTaskHandler(unittest.TestCase):
     def test_delete_process(self):
         task_manager.start_process('task_to_delete', 'shell', 'sleep 10')
         
-        handler = StubHandler()
+        handler = MockRequestHandler()
         result = handle_tasks(handler, '/api/processes/task_to_delete', {}, 'DELETE')
         self.assertTrue(result)
         self.assertEqual(handler.response_status, 200)

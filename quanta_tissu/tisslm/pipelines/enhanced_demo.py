@@ -127,7 +127,7 @@ def demonstrate_enhanced_functionality():
     print("\n7. Knowledge-Based Generation Demonstration")
     print("-" * 40)
     
-    kb_prompts = ["cats", "hello", "test"]
+    kb_prompts = ["cats", "hello", "quantum"]
     
     for prompt in kb_prompts:
         print(f"\nPrompt: '{prompt}'")

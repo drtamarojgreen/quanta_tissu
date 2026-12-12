@@ -2,9 +2,11 @@
 Core trading engine for the algorithmic trading platform.
 """
 
+from datetime import datetime, timezone
 from .db_connector import TissDBConnector
 from .lm_interface import TissLMInterface
 from . import charting
+
 
 class TradingEngine:
     """
@@ -12,17 +14,29 @@ class TradingEngine:
     and order execution.
     """
 
-    def __init__(self, db_connector: TissDBConnector, lm_interface: TissLMInterface):
+    def __init__(self, db_connector: TissDBConnector, lm_interface: TissLMInterface, initial_cash: float = 100000.0):
         """
         Initializes the trading engine.
 
         Args:
             db_connector: An instance of TissDBConnector.
             lm_interface: An instance of TissLMInterface.
+            initial_cash: Starting cash balance for order execution.
         """
         self._db_connector = db_connector
         self._lm_interface = lm_interface
+        self._cash = float(initial_cash)
+        self._positions = {}
+        self._orders = []
         print("TradingEngine initialized.")
+
+    @property
+    def orders(self) -> list:
+        return list(self._orders)
+
+    @property
+    def positions(self) -> dict:
+        return dict(self._positions)
 
     def run(self, symbol: str):
         """
@@ -78,20 +92,50 @@ class TradingEngine:
             self._db_connector.disconnect()
             print("Trading engine stopped.")
 
-    def execute_trade(self, signal: str, market_data: dict):
+    def execute_trade(self, signal: str, market_data: dict, quantity: int = 1) -> dict:
         """
         Executes a trade based on the signal.
 
         Args:
             signal: The trading signal ('BUY', 'SELL', 'HOLD').
             market_data: The market data used for the signal.
+            quantity: Number of units to trade.
         """
-        print(f"Received signal: {signal} for {market_data['symbol']}")
-        if signal == "BUY":
-            print(f"Executing BUY order for {market_data['symbol']} at {market_data['price']}")
-        elif signal == "SELL":
-            print(f"Executing SELL order for {market_data['symbol']} at {market_data['price']}")
-        else: # HOLD
-            print(f"Holding position for {market_data['symbol']}")
+        symbol = market_data["symbol"]
+        price = float(market_data["price"])
+        print(f"Received signal: {signal} for {symbol}")
         # Placeholder for actual order execution logic
+        status = "HELD"
+        if signal == "BUY":
+            cost = price * quantity
+            if cost <= self._cash:
+                self._cash -= cost
+                self._positions[symbol] = self._positions.get(symbol, 0) + quantity
+                status = "FILLED"
+                print(f"Executing BUY order for {symbol} at {price}")
+            else:
+                status = "REJECTED_INSUFFICIENT_FUNDS"
+        elif signal == "SELL":
+            held = self._positions.get(symbol, 0)
+            if held >= quantity:
+                self._cash += price * quantity
+                self._positions[symbol] = held - quantity
+                status = "FILLED"
+                print(f"Executing SELL order for {symbol} at {price}")
+            else:
+                status = "REJECTED_INSUFFICIENT_POSITION"
+        else:  # HOLD
+            print(f"Holding position for {symbol}")
+
+        order = {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "symbol": symbol,
+            "signal": signal,
+            "quantity": quantity,
+            "price": price,
+            "status": status,
+            "cash_remaining": self._cash,
+        }
+        self._orders.append(order)
         print("Trade execution complete.")
+        return order

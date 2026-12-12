@@ -54,7 +54,7 @@ class TestTissDBClient(unittest.TestCase):
         # TissDB add_document currently returns an empty JSON object on success
         self.assertEqual(response, {})
 
-    def test_get_all_documents_stub(self):
+    def test_get_all_documents_empty_collection(self):
         # This method is explicitly a stub and should return an empty list
         documents = self.client.get_all_documents('any_collection')
         self.assertEqual(documents, [])
@@ -134,14 +134,14 @@ class TestKnowledgeBase(unittest.TestCase):
         self.assertEqual(len(retrieved_docs), 1)
         self.assertEqual(retrieved_docs[0], doc1_text)
 
-    def test_retrieve_db_fallback_to_local(self):
-        doc_text = "Document for DB fallback."
+    def test_retrieve_db_local_cache_path(self):
+        doc_text = "Document for local cache retrieval."
         self.kb.add_document(doc_text)
 
         # Mock db_client.get_all_documents to return empty (as it's a stub)
         with patch.object(self.kb.db_client, 'get_all_documents', return_value=[]):
-            query_text = "Document for DB"
-            retrieved_docs = self.kb.retrieve(query_text, use_db=True) # Try DB, should fallback
+            query_text = "Document for local cache"
+            retrieved_docs = self.kb.retrieve(query_text, use_db=True) # Try DB, should use local cache
 
             self.assertEqual(len(retrieved_docs), 1)
             self.assertEqual(retrieved_docs[0], doc_text)

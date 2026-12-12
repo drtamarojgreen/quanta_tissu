@@ -20,9 +20,10 @@ void test_concatenate_with_broadcasting() {
     }
 
     // A single-headed new token tensor
+    constexpr float kBroadcastTokenValue = 777.0f;
     Matrix new_token({1, 1, 1, 4});
     for(size_t d = 0; d < 4; ++d) {
-        new_token({0, 0, 0, d}) = 999;
+        new_token({0, 0, 0, d}) = kBroadcastTokenValue;
     }
 
     // Concatenate along the sequence length axis (axis 2)
@@ -38,9 +39,9 @@ void test_concatenate_with_broadcasting() {
     for(size_t h = 0; h < 8; ++h) {
         // Check that the last token in the sequence for each head is the new token data
         for(size_t d = 0; d < 4; ++d) {
-            if (result({0, h, 5, d}) != 999) {
+            if (result({0, h, 5, d}) != kBroadcastTokenValue) {
                 broadcast_correct = false;
-                std::cerr << "[  FAILED  ] Data mismatch at head " << h << ", dim " << d << ". Expected 999, got " << result({0, h, 5, d}) << std::endl;
+                std::cerr << "[  FAILED  ] Data mismatch at head " << h << ", dim " << d << ". Expected " << kBroadcastTokenValue << ", got " << result({0, h, 5, d}) << std::endl;
                 break;
             }
         }

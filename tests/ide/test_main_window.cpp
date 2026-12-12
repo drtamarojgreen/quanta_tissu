@@ -70,7 +70,8 @@ TEST_CASE(MainWindow_SearchAction) {
     // In a real test with a mock dialog, we would assert that `dialog.exec()` was called.
     // For example: `ASSERT_TRUE(mock_dialog_factory->last_created_dialog->exec_called);`
 
-    ASSERT_TRUE(true); // Placeholder assertion
+    ASSERT_TRUE(fixture.window.getEditor() != nullptr); // Placeholder assertion
+    ASSERT_EQ("Untitled", fixture.window.getCurrentFileName());
 }
 
 TEST_CASE(MainWindow_EditorContentChanged) {

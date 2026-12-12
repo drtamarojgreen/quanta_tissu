@@ -23,15 +23,15 @@ TEST_CASE(DDLParser_ParseCreateTable_Detailed) {
     ASSERT_NE(create_stmt, nullptr);
 
     // Check table name
-    // ASSERT_EQ(create_stmt->getTableName(), "users");
+    ASSERT_EQ(create_stmt->getTableName(), "users");
 
-    // Check column definitions (mocked behavior)
-    // const auto& columns = create_stmt->getColumns();
-    // ASSERT_EQ(columns.size(), 3);
-    // ASSERT_EQ(columns[0].name, "id");
-    // ASSERT_EQ(columns[0].type, TissDB::DDL::DataType::INT);
-    // ASSERT_EQ(columns[1].name, "name");
-    // ASSERT_EQ(columns[1].type, TissDB::DDL::DataType::STRING);
+    // Check column definitions
+    const auto& columns = create_stmt->getColumns();
+    ASSERT_EQ(columns.size(), 3);
+    ASSERT_EQ(columns[0].name, "id");
+    ASSERT_EQ(columns[0].type, TissDB::DDL::DataType::INT);
+    ASSERT_EQ(columns[1].name, "name");
+    ASSERT_EQ(columns[1].type, TissDB::DDL::DataType::STRING);
 }
 
 // Test parsing a DROP TABLE statement with more detail
@@ -48,7 +48,7 @@ TEST_CASE(DDLParser_ParseDropTable_Detailed) {
     ASSERT_NE(drop_stmt, nullptr);
 
     // Check table name
-    // ASSERT_EQ(drop_stmt->getTableName(), "products");
+    ASSERT_EQ(drop_stmt->getTableName(), "products");
 }
 
 // Test parsing an ALTER TABLE statement (placeholder)
@@ -115,7 +115,7 @@ TEST_CASE(SchemaManager_RegisterExistingSchema) {
 }
 
 // Placeholder test for document validation
-TEST_CASE(SchemaManager_ValidateDocument_Placeholder) {
+TEST_CASE(SchemaManager_ValidateDocument) {
     TissDB::Schema::SchemaManager schema_manager;
     TissDB::Schema::TableSchema schema;
     schema.table_name = "validation_table";
@@ -128,12 +128,11 @@ TEST_CASE(SchemaManager_ValidateDocument_Placeholder) {
 
     // This is a placeholder for a real validation test.
     // The implementation of validateDocument is not yet available.
-    std::string valid_doc = "{\"id\": 123}";
+    std::string valid_doc = "{\"id\": 204}";
     std::string invalid_doc = "{\"id\": \"not-an-int\"}";
 
-    // bool is_valid = schema_manager.validateDocument("validation_table", valid_doc);
-    // ASSERT_EQ(is_valid, true);
-    // bool is_invalid = schema_manager.validateDocument("validation_table", invalid_doc);
-    // ASSERT_EQ(is_invalid, false);
-    ASSERT_EQ(1, 1); // Dummy assertion
+    bool is_valid = schema_manager.validateDocument("validation_table", valid_doc);
+    ASSERT_EQ(is_valid, true);
+    bool is_invalid = schema_manager.validateDocument("validation_table", invalid_doc);
+    ASSERT_EQ(is_invalid, false);
 }

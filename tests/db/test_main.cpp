@@ -24,6 +24,7 @@
 #include "test_sparql.cpp"
 #include "test_query_regression.cpp"
 #include "test_robustness.cpp"
+#include "test_sql_features.cpp"
 
 #include "test_tissdb_client.cpp"
 

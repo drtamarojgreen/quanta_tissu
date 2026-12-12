@@ -5,6 +5,7 @@
 #include <fstream>
 #include <stdexcept>
 #include "../json/json.h"
+#include "../common/log.h"
 
 namespace TissDB {
 namespace Storage {
@@ -114,7 +115,7 @@ void Indexer::update_indexes(const std::string& document_id, const Document& doc
                 if (existing_json_str_opt.has_value()) {
                     try {
                         doc_ids_array = Json::JsonValue::parse(existing_json_str_opt.value()).as_array();
-                    } catch (...) { /* Ignore parse error, start fresh */ }
+                    } catch (const std::exception& e) { LOG_WARNING("Indexer: ignoring parse error, starting fresh: " + std::string(e.what())); }
                 }
 
                 bool already_exists = false;
@@ -151,7 +152,7 @@ void Indexer::update_indexes(const std::string& document_id, const Document& doc
             if (existing_json_str_opt.has_value()) {
                 try {
                     doc_ids_array = Json::JsonValue::parse(existing_json_str_opt.value()).as_array();
-                } catch (...) { /* Ignore parse error, start fresh */ }
+                } catch (const std::exception& e) { LOG_WARNING("Indexer: ignoring parse error, starting fresh: " + std::string(e.what())); }
             }
 
             bool already_exists = false;
@@ -270,7 +271,7 @@ std::vector<std::string> Indexer::find_by_index(const std::string& index_name, c
                 for (const auto& id_val : ids_array) {
                     doc_ids.push_back(id_val.as_string());
                 }
-            } catch (...) { /* Ignore malformed JSON */ }
+            } catch (const std::exception& e) { LOG_WARNING("Indexer: ignoring malformed JSON: " + std::string(e.what())); }
             return doc_ids;
         }
     } else {
@@ -303,7 +304,7 @@ std::vector<std::string> Indexer::find_by_index(const std::string& index_name, i
                 for (const auto& id_val : ids_array) {
                     doc_ids.push_back(id_val.as_string());
                 }
-            } catch (...) { /* Ignore malformed JSON */ }
+            } catch (const std::exception& e) { LOG_WARNING("Indexer: ignoring malformed JSON: " + std::string(e.what())); }
             return doc_ids;
         }
     }
@@ -362,7 +363,7 @@ std::vector<std::string> Indexer::find_by_index(const std::vector<std::string>& 
             for (const auto& id_val : ids_array) {
                 doc_ids.push_back(id_val.as_string());
             }
-        } catch (...) { /* Ignore malformed JSON */ }
+        } catch (const std::exception& e) { LOG_WARNING("Indexer: ignoring malformed JSON: " + std::string(e.what())); }
         return doc_ids;
     }
 
@@ -396,7 +397,7 @@ std::vector<std::string> Indexer::find_by_index(const std::vector<std::string>& 
                 for (const auto& id_val : ids_array) {
                     all_doc_ids.push_back(id_val.as_string());
                 }
-            } catch (...) { /* Ignore malformed JSON */ }
+            } catch (const std::exception& e) { LOG_WARNING("Indexer: ignoring malformed JSON: " + std::string(e.what())); }
         });
         return all_doc_ids;
     }
@@ -410,7 +411,7 @@ std::vector<std::string> Indexer::find_by_index(const std::vector<std::string>& 
             for (const auto& id_val : ids_array) {
                 all_doc_ids.push_back(id_val.as_string());
             }
-        } catch (...) { /* Ignore malformed JSON */ }
+        } catch (const std::exception& e) { LOG_WARNING("Indexer: ignoring malformed JSON: " + std::string(e.what())); }
     });
 
     return all_doc_ids;
@@ -432,7 +433,7 @@ std::vector<std::string> Indexer::find_by_timestamp_range(const std::string& ind
             for (const auto& id_val : ids_array) {
                 doc_ids.push_back(id_val.as_string());
             }
-        } catch (...) { /* Ignore malformed JSON */ }
+        } catch (const std::exception& e) { LOG_WARNING("Indexer: ignoring malformed JSON: " + std::string(e.what())); }
     }
     // Remove duplicates
     std::sort(doc_ids.begin(), doc_ids.end());

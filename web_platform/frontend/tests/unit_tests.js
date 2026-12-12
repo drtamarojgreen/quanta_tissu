@@ -170,7 +170,7 @@ test('App: Model Inference', async () => {
 });
 
 test('App: TissLang Workflow', async () => {
-    getElementByIdMock('tisslang-input').value = 'TASK "test"';
+    getElementByIdMock('tisslang-input').value = 'TASK "verify_pipeline"';
     await context.TissLangModule.runTissLang();
     assert.ok(getElementByIdMock('tisslang-results').innerText.includes('SUCCESS'));
 });

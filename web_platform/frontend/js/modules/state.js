@@ -97,7 +97,9 @@ const AppState = {
             this.tasks[taskId] = { ...this.tasks[taskId], ...data };
             this.notify();
             if (data.state === 'RUNNING') setTimeout(() => this.pollTask(taskId), 2000);
-        } catch(e) {}
+        } catch(e) {
+            console.error(`Failed to poll process ${taskId}:`, e);
+        }
     },
 
     async _pollLegacyTask(taskId) {
@@ -113,7 +115,9 @@ const AppState = {
             this.tasks[taskId] = { ...data, logs: [...existingLogs, ...newLines] };
             this.notify();
             if (data.status === 'running') setTimeout(() => this.pollTask(taskId), 2000);
-        } catch(e) {}
+        } catch(e) {
+            console.error(`Failed to poll legacy task ${taskId}:`, e);
+        }
     },
 
     // Unified rehydration for tab switches and reloads

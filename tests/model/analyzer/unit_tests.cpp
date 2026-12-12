@@ -62,7 +62,7 @@ void test_rpc_protocol() {
     RpcProtocol host;
     RpcProtocol analyzer;
 
-    uint32_t session_id = 123;
+    const uint32_t session_id = 1001;
     assert(host.init_host(session_id));
     assert(analyzer.init_analyzer(session_id));
 

@@ -30,7 +30,8 @@ const int SSTABLE_INDEX_INTERVAL = 16; // Sample every 16th key for the sparse i
 
 // --- SSTable Public Methods ---
 
-SSTable::SSTable(const std::string& path) : file_path_(path) {
+SSTable::SSTable(const std::string& path, const std::string& collection_name)
+    : file_path_(path), collection_name_(collection_name) {
     file_stream_.open(file_path_, std::ios::binary);
     if (file_stream_.is_open()) {
         try {
@@ -76,7 +77,7 @@ std::optional<std::vector<uint8_t>> SSTable::find(const std::string& key) {
                 }
                 auto encrypted_bytes = bsb.read_bytes_with_length(val_len_marker);
                 // TODO: The collection name should be passed in, not hardcoded.
-                auto dek = get_kms_instance().get_dek("default_collection");
+                auto dek = get_kms_instance().get_dek(collection_name_);
                 auto decrypted_bytes = get_kms_instance().decrypt(encrypted_bytes, dek);
                 if (decrypted_bytes.empty() && !encrypted_bytes.empty()) {
                     throw std::runtime_error("Decryption failed (tampering suspected).");
@@ -118,7 +119,7 @@ std::vector<Document> SSTable::scan() {
             if (val_len_marker != static_cast<size_t>(-1)) { // Not a tombstone
                 auto encrypted_bytes = bsb.read_bytes_with_length(val_len_marker);
                 // TODO: The collection name should be passed in, not hardcoded.
-                auto dek = get_kms_instance().get_dek("default_collection");
+                auto dek = get_kms_instance().get_dek(collection_name_);
                 auto decrypted_bytes = get_kms_instance().decrypt(encrypted_bytes, dek);
                 if (decrypted_bytes.empty() && !encrypted_bytes.empty()) {
                      // Data is corrupt or key is wrong, skip this record.
@@ -140,7 +141,7 @@ std::vector<Document> SSTable::scan() {
     return documents;
 }
 
-std::string SSTable::write_from_memtable(const std::string& data_dir, const Memtable& memtable) {
+std::string SSTable::write_from_memtable(const std::string& data_dir, const Memtable& memtable, const std::string& collection_name) {
     long long timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()
     ).count();
@@ -163,7 +164,7 @@ std::string SSTable::write_from_memtable(const std::string& data_dir, const Memt
         if (pair.second) {
             std::vector<uint8_t> value_bytes = TissDB::serialize(*(pair.second));
             // TODO: The collection name should be passed in, not hardcoded.
-            auto dek = get_kms_instance().get_dek("default_collection");
+            auto dek = get_kms_instance().get_dek(collection_name);
             auto encrypted_bytes = get_kms_instance().encrypt(value_bytes, dek);
             bsb.write_bytes(encrypted_bytes);
         } else {
@@ -196,7 +197,7 @@ std::string SSTable::write_from_memtable(const std::string& data_dir, const Memt
     return file_path;
 }
 
-std::string SSTable::merge(const std::string& data_dir, const std::vector<SSTable*>& sstables) {
+std::string SSTable::merge(const std::string& data_dir, const std::vector<SSTable*>& sstables, const std::string& collection_name) {
     long long timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()
     ).count();
@@ -231,7 +232,7 @@ std::string SSTable::merge(const std::string& data_dir, const std::vector<SSTabl
 
         if (pair.second.has_value()) {
             // TODO: The collection name should be passed in, not hardcoded.
-            auto dek = get_kms_instance().get_dek("default_collection");
+            auto dek = get_kms_instance().get_dek(collection_name);
             auto encrypted_bytes = get_kms_instance().encrypt(pair.second.value(), dek);
             bsb.write_bytes(encrypted_bytes);
         } else {

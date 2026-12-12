@@ -1,41 +1,36 @@
 // @Card: verify_process_lifecycle
 // @Situation Default
-// @Is api_available == true
-// @Results process_orchestrated == true
+// @Is api_available == 1
+// @Results process_orchestrated_score == 100
 
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
-#include <cstdio>
-#include <memory>
-#include <array>
+#include "../../../sdd/cpp/util/shell_utils.h"
 
-std::string execute_curl(const char* cmd) {
-    std::array<char, 128> buffer;
-    std::string result;
-    std::unique_ptr<FILE, int(*)(FILE*)> pipe(popen(cmd, "r"), pclose);
-    if (!pipe) return "error";
-    while (fgets(buffer.data(), buffer.size(), pipe.get()) != nullptr) {
-        result += buffer.data();
-    }
-    return result;
-}
+using Sorrel::Sdd::Util::executeCommand;
 
 int main(int argc, char** argv) {
-    // This SDD card verifies the Unified Process Lifecycle by checking the verification endpoint
+    if (argc >= 2 && std::string(argv[1]) != "verify_process_lifecycle") return 1;
 
-    std::string check_api = "curl -s http://localhost:8000/api/processes/verify/sdd_test_task";
-    std::string response = execute_curl(check_api.c_str());
+    auto response = executeCommand("curl -s http://localhost:8000/api/processes/verify/sdd_test_task");
+    int orchestrated = 0;
 
-    if (response.find("\"valid\":") != std::string::npos) {
-        std::cout << "process_orchestrated = true" << std::endl;
+    if (response.output.find("\"valid\":") != std::string::npos) {
+        orchestrated = 100;
     } else {
-        // Fallback: verify existence of the endpoint in Java source code
-        std::string grep_cmd = "grep \"verify/{taskId}\" ../../../web_platform/dev/java/src/main/java/com/quantatissu/orchestrator/controller/OrchestratorController.java";
-        std::string grep_res = execute_curl(grep_cmd.c_str());
-        if (!grep_res.empty()) {
-            std::cout << "process_orchestrated = true" << std::endl;
+        std::ifstream src("../../../web_platform/dev/java/src/main/java/com/quantatissu/orchestrator/controller/OrchestratorController.java");
+        if (src.is_open()) {
+            std::ostringstream ss;
+            ss << src.rdbuf();
+            if (ss.str().find("verify/{taskId}") != std::string::npos) {
+                orchestrated = 100;
+            }
         }
     }
 
+    std::cout << "endpoint_response_bytes = " << response.output.size() << std::endl;
+    std::cout << "process_orchestrated_score = " << orchestrated << std::endl;
     return 0;
 }

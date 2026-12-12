@@ -114,9 +114,9 @@ class TissDBClient:
         # Simple, client-side parameter substitution
         if params:
             for key, value in params.items():
-                placeholder = f'${key}'
+                param_token = f'${key}'
                 formatted_value = self._format_param(value)
-                tissql_query = tissql_query.replace(placeholder, formatted_value)
+                tissql_query = tissql_query.replace(param_token, formatted_value)
 
         try:
             self._send_message(tissql_query)

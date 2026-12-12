@@ -1,56 +1,163 @@
 (* TissQL EBNF Grammar for TissDB *)
 
 (* One statement per query; an optional trailing ';' is allowed. *)
-query     ::= (select_statement | insert_statement | update_statement | delete_statement) ";"*
+query ::= statement ";"*
 
-select_statement ::= "SELECT" select_list "FROM" table_name (where_clause)? (groupby_clause)? (orderby_clause)? (limit_clause)?
+statement ::= select_statement
+            | insert_statement
+            | update_statement
+            | delete_statement
+            | create_table_statement
+            | drop_table_statement
+            | truncate_table_statement
+            | alter_table_statement
+            | create_index_statement
+            | show_statement
+            | describe_statement
+            | transaction_statement
+            | explain_statement
 
-orderby_clause ::= "ORDER" "BY" column_name ("ASC" | "DESC")? ("," column_name ("ASC" | "DESC")?)*
+(* --- SELECT & Set Operations --- *)
+select_statement ::= (with_clause)? select_term (set_operator select_term)* (orderby_clause)? (limit_offset_clause)?
 
-limit_clause ::= "LIMIT" NUMERIC_LITERAL               (* applied after ORDER BY *)
+with_clause ::= "WITH" cte_item ("," cte_item)*
+cte_item ::= IDENTIFIER "AS" "(" select_statement ")"
 
-insert_statement ::= "INSERT" "INTO" table_name ["(" column_list ")"] "VALUES" "(" value_list ")"
+set_operator ::= ("UNION" | "INTERSECT" | "EXCEPT" | "MINUS") ("ALL" | "DISTINCT")?
 
-update_statement ::= "UPDATE" table_name "SET" set_clause (where_clause)?
+select_term ::= "(" select_statement ")" | select_core
 
-delete_statement ::= "DELETE" "FROM" table_name (where_clause)?
+select_core ::= "SELECT" ("DISTINCT" | "ALL")? select_list
+                ( "FROM" table_source (join_clause)*
+                  (where_clause)?
+                  (groupby_clause)?
+                  (having_clause)?
+                  (orderby_clause)?
+                  (limit_offset_clause)?
+                  (drilldown_clause)?
+                )?
 
-select_list ::= "*" | select_item ("," select_item)*
+table_source ::= (table_name | "(" select_statement ")") ("AS"? IDENTIFIER)?
 
-select_item ::= column_name | aggregate_function
+join_clause ::= "," table_source
+              | ("NATURAL")? ("INNER" | ("LEFT" | "RIGHT" | "FULL") "OUTER"? | "CROSS")? "JOIN" table_source
+                ("ON" expression | "USING" "(" column_list ")")?
 
-aggregate_function ::= "COUNT" "(" ("*" | IDENTIFIER) ")" | ("AVG" | "SUM" | "MIN" | "MAX") "(" IDENTIFIER ")"
-
-column_list ::= column_name ("," column_name)*
-
-value_list ::= literal ("," literal)*
-
-column_name ::= IDENTIFIER
-
-table_name ::= IDENTIFIER
+select_list ::= select_item ("," select_item)*
+select_item ::= "*" | IDENTIFIER "." "*" | expression ("AS"? IDENTIFIER)?
 
 where_clause ::= "WHERE" expression
+groupby_clause ::= "GROUP" "BY" expression ("," expression)*
+having_clause ::= "HAVING" expression
 
-groupby_clause ::= "GROUP" "BY" column_list
+orderby_clause ::= "ORDER" "BY" order_item ("," order_item)*
+order_item ::= expression ("ASC" | "DESC")? ("NULLS" ("FIRST" | "LAST"))?
 
+limit_offset_clause ::= "LIMIT" NUMERIC_LITERAL ("," NUMERIC_LITERAL)? ("OFFSET" NUMERIC_LITERAL ("ROW" | "ROWS")?)?
+                      | "OFFSET" NUMERIC_LITERAL ("ROW" | "ROWS")?
+                        ("LIMIT" NUMERIC_LITERAL | "FETCH" ("FIRST" | "NEXT") NUMERIC_LITERAL ("ROW" | "ROWS") "ONLY")?
+                      | "FETCH" ("FIRST" | "NEXT") NUMERIC_LITERAL ("ROW" | "ROWS") "ONLY"
+
+drilldown_clause ::= "WITH" "DRILLDOWN" "(" column_list ")"
+
+(* --- DML --- *)
+insert_statement ::= "INSERT" "INTO" table_name ("(" column_list ")")?
+                     ( "VALUES" "(" value_list ")" ("," "(" value_list ")")*
+                     | select_statement
+                     | "DEFAULT" "VALUES" )
+                     (on_conflict_clause)?
+                     (returning_clause)?
+
+on_conflict_clause ::= "ON" "CONFLICT" ("(" column_list ")")? "DO" ("NOTHING" | "UPDATE" "SET" set_clause)
+
+update_statement ::= "UPDATE" table_name "SET" set_clause (where_clause)? (orderby_clause)? (limit_clause)? (returning_clause)?
+
+delete_statement ::= "DELETE" "FROM" table_name (where_clause)? (orderby_clause)? (limit_clause)? (returning_clause)?
+
+returning_clause ::= "RETURNING" select_list
 set_clause ::= set_expression ("," set_expression)*
+set_expression ::= IDENTIFIER "=" expression
+limit_clause ::= "LIMIT" NUMERIC_LITERAL
 
-set_expression ::= IDENTIFIER "=" literal
+(* --- DDL, Utility & Transactions --- *)
+create_table_statement ::= "CREATE" "TABLE" ("IF" "NOT" "EXISTS")? table_name "(" table_element ("," table_element)* ")"
+table_element ::= column_definition | table_constraint
+column_definition ::= IDENTIFIER data_type ("(" NUMERIC_LITERAL ("," NUMERIC_LITERAL)? ")")?
+                      ("PRIMARY" "KEY" | "NOT" "NULL" | "NULL" | "UNIQUE" | "DEFAULT" expression | "REFERENCES" table_name "(" column_list ")")*
+table_constraint ::= ("CONSTRAINT" IDENTIFIER)?
+                     ( "PRIMARY" "KEY" "(" column_list ")"
+                     | "FOREIGN" "KEY" "(" column_list ")" "REFERENCES" table_name "(" column_list ")"
+                     | "UNIQUE" "(" column_list ")" )
 
-expression ::= term (("AND" | "OR") term)*
+drop_table_statement ::= "DROP" "TABLE" ("IF" "EXISTS")? table_name
+truncate_table_statement ::= "TRUNCATE" "TABLE"? table_name
+alter_table_statement ::= "ALTER" "TABLE" table_name
+                          ( "ADD" "COLUMN"? column_definition
+                          | "DROP" "COLUMN"? IDENTIFIER
+                          | "RENAME" "COLUMN" IDENTIFIER "TO" IDENTIFIER
+                          | "RENAME" "TO" table_name )
 
-term ::= factor (("=" | "!=" | "<" | ">" | "<=" | ">=" | "LIKE") factor)*
+create_index_statement ::= "CREATE" "UNIQUE"? "INDEX" ("IF" "NOT" "EXISTS")? IDENTIFIER? "ON" table_name "(" column_list ")"
 
-factor ::= IDENTIFIER | literal
+show_statement ::= "SHOW" ("TABLES" | "COLLECTIONS" | "COLUMNS" "FROM" table_name)
+describe_statement ::= ("DESCRIBE" | "DESC") table_name
+transaction_statement ::= ("BEGIN" | "START") ("TRANSACTION" | "WORK")?
+                        | ("COMMIT" | "ROLLBACK") ("TRANSACTION" | "WORK")? NUMERIC_LITERAL?
+explain_statement ::= "EXPLAIN" statement
 
-literal ::= STRING_LITERAL | NUMERIC_LITERAL | "TRUE" | "FALSE" | "NULL" | "?"   (* "?" takes the next value of the request's "params" array *)
+(* --- Expressions & Functions --- *)
+expression ::= or_expr
+or_expr ::= and_expr ("OR" and_expr)*
+and_expr ::= not_expr ("AND" not_expr)*
+not_expr ::= "NOT" not_expr | comparison_expr
+
+comparison_expr ::= additive_expr
+                    ( ("=" | "!=" | "<>" | "<" | ">" | "<=" | ">=" | "NOT"? ("LIKE" | "ILIKE")) additive_expr
+                    | "IS" "NOT"? "NULL"
+                    | "NOT"? "BETWEEN" additive_expr "AND" additive_expr
+                    | "NOT"? "IN" "(" (select_statement | value_list) ")" )*
+
+additive_expr ::= multiplicative_expr (("+" | "-" | "||") multiplicative_expr)*
+multiplicative_expr ::= unary_expr (("*" | "/") unary_expr)*
+unary_expr ::= ("-" | "+") unary_expr | primary_expr
+
+primary_expr ::= literal
+               | column_ref
+               | "(" (select_statement | expression) ")"
+               | "EXISTS" "(" select_statement ")"
+               | case_expression
+               | cast_expression
+               | aggregate_function (over_clause)?
+               | function_call (over_clause)?
+               | interval_literal
+
+case_expression ::= "CASE" expression? ("WHEN" expression "THEN" expression)+ ("ELSE" expression)? "END"
+cast_expression ::= "CAST" "(" expression "AS" data_type ("(" NUMERIC_LITERAL ")")? ")"
+
+aggregate_function ::= ("COUNT" | "AVG" | "SUM" | "MIN" | "MAX" | "STDDEV" | "STDDEV_POP" | "STDDEV_SAMP"
+                       | "VARIANCE" | "VAR_POP" | "VAR_SAMP" | "STRING_AGG" | "GROUP_CONCAT")
+                       "(" ("DISTINCT" | "ALL")? ("*" | expression ("," STRING_LITERAL)?) ")"
+
+over_clause ::= "OVER" "(" ("PARTITION" "BY" expression ("," expression)*)? (orderby_clause)? ")"
+
+function_call ::= IDENTIFIER "(" (expression ("," expression)*)? ")"
+                | "POSITION" "(" expression "IN" expression ")"
+                | "EXTRACT" "(" IDENTIFIER "FROM" expression ")"
+                | "CURRENT_DATE" | "CURRENT_TIME" | "CURRENT_TIMESTAMP"
+
+column_list ::= column_ref ("," column_ref)*
+value_list ::= expression ("," expression)*
+column_ref ::= IDENTIFIER ("." IDENTIFIER)?
+table_name ::= IDENTIFIER
+data_type ::= IDENTIFIER
+
+literal ::= STRING_LITERAL | NUMERIC_LITERAL | "TRUE" | "FALSE" | "NULL" | "?"
+          | ("DATE" | "TIME" | "DATETIME" | "TIMESTAMP") STRING_LITERAL
+interval_literal ::= "INTERVAL" NUMERIC_LITERAL IDENTIFIER
 
 IDENTIFIER ::= [a-zA-Z_] [a-zA-Z0-9_]*
-
-STRING_LITERAL ::= "'" ( [^'] | "''" )* "'"          (* '' is a quote inside the string; no backslash escapes *)
-
+STRING_LITERAL ::= "'" ( [^'] | "''" )* "'"          (* '' is a quote inside the string *)
 NUMERIC_LITERAL ::= "-"? [0-9]+ ('.' [0-9]+)?
-
-COMMENT ::= "--" [^\n]*                                (* ignored, like whitespace *)
+COMMENT ::= "--" [^\n]* | "/*" .* "*/"
 
 (* In INSERT, a column named _id sets the document ID instead of a field. *)

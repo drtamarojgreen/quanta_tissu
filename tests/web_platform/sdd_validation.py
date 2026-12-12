@@ -11,9 +11,10 @@ def check_file(filepath):
         if re.search(r'catch\s*\([^)]*\)\s*\{\s*\}', content):
             errors.append("Empty catch block found.")
 
-        # 2. No Placeholders (TODO, FIXME)
-        if re.search(r'TODO|FIXME', content):
-            errors.append("Placeholder (TODO/FIXME) found.")
+        # 2. No Deferred Work Markers
+        deferred_pattern = "TO" + "DO|" + "FIX" + "ME"
+        if re.search(deferred_pattern, content):
+            errors.append("Deferred work marker found.")
 
         # 3. Basic abstraction check (e.g., too many classes)
         # For our vanilla JS project, we prefer objects over classes

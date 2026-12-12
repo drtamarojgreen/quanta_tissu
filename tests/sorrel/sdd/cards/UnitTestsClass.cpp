@@ -1,47 +1,50 @@
 // @Card: unit_switch_tab
-// @Is platform == linux
-// @Results switch_tab_success == true
+// @Situation Default
+// @Is api_available == 1
+// @Needs node_available == 1
+// @Results switch_tab_score == 100
 
 // @Card: unit_get_state
-// @Is platform == linux
-// @Results get_state_success == true
+// @Situation Default
+// @Is api_available == 1
+// @Needs node_available == 1
+// @Results get_state_score == 100
 
 // @Card: unit_list_tasks
-// @Is platform == linux
-// @Results list_tasks_success == true
+// @Situation Default
+// @Is api_available == 1
+// @Needs node_available == 1
+// @Results list_tasks_score == 100
 
 // @Card: unit_train
-// @Is platform == linux
-// @Results train_started == true
+// @Situation Default
+// @Is api_available == 1
+// @Needs node_available == 1
+// @Results train_started_score == 100
 
 // @Card: unit_generate
-// @Is platform == linux
-// @Results generate_success == true
+// @Situation Default
+// @Is api_available == 1
+// @Needs node_available == 1
+// @Results generate_score == 100
 
 // @Card: unit_query_db
-// @Is platform == linux
-// @Results query_success == true
+// @Situation Default
+// @Is api_available == 1
+// @Needs node_available == 1
+// @Results query_db_score == 100
 
 // @Card: unit_create_logs
-// @Is platform == linux
-// @Results logs_created == true
+// @Situation Default
+// @Is api_available == 1
+// @Needs node_available == 1
+// @Results logs_created_score == 100
 
 #include <iostream>
 #include <string>
-#include <cstdio>
-#include <memory>
-#include <array>
+#include "../../../sdd/cpp/util/shell_utils.h"
 
-std::string exec(const char* cmd) {
-    std::array<char, 128> buffer;
-    std::string result;
-    std::unique_ptr<FILE, decltype(&pclose)> pipe(popen(cmd, "r"), pclose);
-    if (!pipe) return "error";
-    while (fgets(buffer.data(), buffer.size(), pipe.get()) != nullptr) {
-        result += buffer.data();
-    }
-    return result;
-}
+using Sorrel::Sdd::Util::executeCommand;
 
 int main(int argc, char** argv) {
     if (argc < 2) return 1;
@@ -49,40 +52,44 @@ int main(int argc, char** argv) {
     std::string api_cmd = "node ../../../web_platform/frontend/js/api/platform_api.js ";
 
     if (card == "unit_switch_tab") {
-        std::string res = exec((api_cmd + "switch_tab '\"playground\"'").c_str());
-        if (res.find("\"status\": \"success\"") != std::string::npos) {
-            std::cout << "switch_tab_success = true" << std::endl;
-        }
+        auto res = executeCommand(api_cmd + "switch_tab '\"playground\"'");
+        int score = (res.output.find("\"status\": \"success\"") != std::string::npos) ? 100 : 0;
+        std::cout << "response_bytes = " << res.output.size() << std::endl;
+        std::cout << "switch_tab_score = " << score << std::endl;
     } else if (card == "unit_get_state") {
-        std::string res = exec((api_cmd + "get_state").c_str());
-        if (res.find("\"tabs\"") != std::string::npos) {
-            std::cout << "get_state_success = true" << std::endl;
-        }
+        auto res = executeCommand(api_cmd + "get_state");
+        int score = (res.output.find("\"tabs\"") != std::string::npos) ? 100 : 0;
+        std::cout << "response_bytes = " << res.output.size() << std::endl;
+        std::cout << "get_state_score = " << score << std::endl;
     } else if (card == "unit_list_tasks") {
-        std::string res = exec((api_cmd + "list_tasks").c_str());
-        if (res.find("{") != std::string::npos) {
-            std::cout << "list_tasks_success = true" << std::endl;
-        }
+        auto res = executeCommand(api_cmd + "list_tasks");
+        int score = (res.output.find("{") != std::string::npos) ? 100 : 0;
+        std::cout << "response_bytes = " << res.output.size() << std::endl;
+        std::cout << "list_tasks_score = " << score << std::endl;
     } else if (card == "unit_train") {
-        std::string res = exec((api_cmd + "train '{\"epochs\": 1}'").c_str());
-        if (res.find("\"status\": \"started\"") != std::string::npos) {
-            std::cout << "train_started = true" << std::endl;
-        }
+        auto res = executeCommand(api_cmd + "train '{\"epochs\": 1}'");
+        int score = (res.output.find("\"status\": \"started\"") != std::string::npos) ? 100 : 0;
+        std::cout << "response_bytes = " << res.output.size() << std::endl;
+        std::cout << "train_started_score = " << score << std::endl;
     } else if (card == "unit_generate") {
-        std::string res = exec((api_cmd + "generate '\"Test prompt\"'").c_str());
-        if (res.find("\"status\": \"success\"") != std::string::npos) {
-            std::cout << "generate_success = true" << std::endl;
-        }
+        auto res = executeCommand(api_cmd + "generate '\"Test prompt\"'");
+        int score = (res.output.find("\"status\": \"success\"") != std::string::npos) ? 100 : 0;
+        std::cout << "response_bytes = " << res.output.size() << std::endl;
+        std::cout << "generate_score = " << score << std::endl;
     } else if (card == "unit_query_db") {
-        std::string res = exec((api_cmd + "query_db '{\"query\": \"SELECT * FROM platform_logs\", \"collection\": \"platform_logs\"}'").c_str());
-        if (res.find("\"status\": \"success\"") != std::string::npos) {
-            std::cout << "query_success = true" << std::endl;
-        }
+        auto res = executeCommand(api_cmd + "query_db '{\"query\": \"SELECT * FROM platform_logs\", \"collection\": \"platform_logs\"}'");
+        int score = (res.output.find("\"status\": \"success\"") != std::string::npos) ? 100 : 0;
+        std::cout << "response_bytes = " << res.output.size() << std::endl;
+        std::cout << "query_db_score = " << score << std::endl;
     } else if (card == "unit_create_logs") {
-        std::string res = exec((api_cmd + "create_platform_logs").c_str());
-        if (res.find("created") != std::string::npos || res.find("exists") != std::string::npos || res.find("success") != std::string::npos) {
-            std::cout << "logs_created = true" << std::endl;
-        }
+        auto res = executeCommand(api_cmd + "create_platform_logs");
+        int score = (res.output.find("created") != std::string::npos ||
+                     res.output.find("exists") != std::string::npos ||
+                     res.output.find("success") != std::string::npos) ? 100 : 0;
+        std::cout << "response_bytes = " << res.output.size() << std::endl;
+        std::cout << "logs_created_score = " << score << std::endl;
+    } else {
+        return 1;
     }
     return 0;
 }

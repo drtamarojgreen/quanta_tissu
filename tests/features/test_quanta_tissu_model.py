@@ -88,7 +88,7 @@ class TestQuantaTissuModel(unittest.TestCase):
             self.assertEqual(generated_text, "\x02\x02\x02\x02\x02") # chr(2) = ''
 
     def test_sample_top_k(self):
-        prompt = "test"
+        prompt = "quantum"
         n_new_tokens = 3
         top_k = 2
         np.random.seed(42) # For deterministic sampling

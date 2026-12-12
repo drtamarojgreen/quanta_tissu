@@ -92,11 +92,28 @@ class TissDBClient:
         A proper implementation would require extending the TissDB C++ backend
         to expose such functionality (e.g., a scan endpoint or a query language processor).
         """
-        logger.warning(f"TissDB HTTP API does not support 'get_all_documents' for collection '{collection}'. Returning empty list.")
         # To implement this, TissDB C++ backend needs to expose an endpoint
         # that can scan a collection and return all documents or their IDs.
         # For now, we return an empty list to prevent a 404 error.
-        return []
+        try:
+            headers = self._get_headers()
+            response = requests.post(
+                f"{self.db_url}/{collection}/_query",
+                json={"query": f"SELECT * FROM {collection}"},
+                headers=headers,
+            )
+            if response.status_code == 404:
+                return []
+            response.raise_for_status()
+            payload = response.json()
+            if isinstance(payload, list):
+                return payload
+            if isinstance(payload, dict):
+                return payload.get("documents", payload.get("results", []))
+            return []
+        except requests.exceptions.RequestException as e:
+            logger.warning(f"Failed to query all documents for collection '{collection}': {e}. Returning empty list.")
+            return []
 
     def get_stats(self):
         """

@@ -64,7 +64,7 @@ class TestTissDBClient(unittest.TestCase):
         # TissDB add_document currently returns an empty JSON object on success
         self.assertEqual(response, {})
 
-    def test_get_all_documents_stub(self):
+    def test_get_all_documents_empty_collection(self):
         # This method is explicitly a stub and should return an empty list
         documents = self.client.get_all_documents('any_collection')
         self.assertEqual(documents, [])
@@ -118,9 +118,9 @@ class TestKnowledgeBase(unittest.TestCase):
         cls.embedder.embed.side_effect = lambda text: {
             "Document one for local cache.": np.array([1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
             "Document two for local cache.": np.array([0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-            "Document for DB fallback.": np.array([0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
+            "Document for local cache retrieval.": np.array([0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
             "Document one": np.array([1.0, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), # Query for doc1
-            "Document for DB": np.array([0.0, 0.0, 1.0, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), # Query for DB doc
+            "Document for local cache": np.array([0.0, 0.0, 1.0, 0.1, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]), # Query for DB doc
             "What is the capital of France?": np.array([0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
             "Paris.": np.array([0.0, 0.0, 0.0, 0.0, 1.0, 0.1, 0.0, 0.0, 0.0, 0.0]),
         }.get(text, np.random.rand(cls.embedding_dim))
@@ -162,14 +162,14 @@ class TestKnowledgeBase(unittest.TestCase):
         self.assertEqual(len(retrieved_docs), 1)
         self.assertEqual(retrieved_docs[0], doc1_text)
 
-    def test_retrieve_db_fallback_to_local(self):
-        doc_text = "Document for DB fallback."
+    def test_retrieve_db_local_cache_path(self):
+        doc_text = "Document for local cache retrieval."
         self.kb.add_document(doc_text)
 
         # Mock db_client.get_all_documents to return empty (as it's a stub)
         with patch.object(self.kb.db_client, 'get_all_documents', return_value=[]):
-            query_text = "Document for DB"
-            retrieved_docs, _ = self.kb.retrieve(query_text, use_db=True) # Try DB, should fallback
+            query_text = "Document for local cache"
+            retrieved_docs, _ = self.kb.retrieve(query_text, use_db=True) # Try DB, should use local cache
 
             self.assertEqual(len(retrieved_docs), 1)
             self.assertEqual(retrieved_docs[0], doc_text)

@@ -103,7 +103,7 @@ TEST_CASE(ExecutorFallsBackToSingleIndex) {
     ExecutorTestFixture fixture;
     Query::Parser parser;
 
-    std::cout << "\nTesting fallback to single index..." << std::endl;
+    std::cout << "\nTesting single-index selection when compound index does not match..." << std::endl;
     // The compound index is (brand, type), but the query is on (brand, price).
     // It should use the single-field index on 'brand'.
     Query::AST ast = parser.parse("SELECT * FROM products WHERE brand = 'AudioPhonic' AND price = 500");

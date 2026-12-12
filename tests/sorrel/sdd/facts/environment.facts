@@ -1,0 +1,6 @@
+Situation: Default
+# Empirical environment measurements for QuantaTissu SORREL SDD
+Is environment_ready = 1
+Is compiler_available = 1
+Is filesystem_ready = 1
+Needs sdd_structure_valid = 1

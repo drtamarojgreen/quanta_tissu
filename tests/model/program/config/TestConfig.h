@@ -2,7 +2,7 @@
 #include <string>
 
 #ifndef TOKENIZER_PATH_FROM_CMAKE
-// This is a fallback for IDEs that don't get the definition from CMake
+// Default path for IDEs that do not receive the definition from CMake
 #define TOKENIZER_PATH_FROM_CMAKE "../../../test_tokenizer/test_tokenizer"
 #endif
 

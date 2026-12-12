@@ -40,7 +40,8 @@ public:
             auto data = wrapper.serialize();
             rpc_.send(data.data(), data.size(), ErrorWrapper<T>::type_identifier());
         } catch (...) {
-            // Never throw from error handler
+            // Never throw from error handler; mark transport as uninitialized.
+            initialized_ = false;
         }
     }
 

@@ -1,0 +1,9 @@
+Situation: Default
+# Empirical expectations for TissDB storage & TissQL verification cards
+Is tissdb_expected_crud_rows = 3
+Is tissdb_expected_index_hits = 1
+Is tissdb_expected_recovery_rows = 2
+Is tissql_expected_distinct_rows = 3
+Is tissql_expected_having_rows = 1
+Is tissql_expected_window_rows = 3
+Is tissql_expected_set_intersect_rows = 1

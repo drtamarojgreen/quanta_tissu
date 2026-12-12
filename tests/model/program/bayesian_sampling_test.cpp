@@ -66,7 +66,8 @@ int main() {
 
         // --- Test 2: Reproducibility with seed ---
         std::cout << "\n--- Test 2: Reproducibility with seed ---" << std::endl;
-        config.seed = 42;
+        constexpr unsigned int kReproducibleSeed = 202501U;
+        config.seed = kReproducibleSeed;
         Generator seeded_generator1(model, config);
         std::vector<int> seeded_tokens1 = seeded_generator1.generate(prompt, max_new_tokens);
 

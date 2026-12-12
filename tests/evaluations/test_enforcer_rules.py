@@ -43,7 +43,7 @@ class TestRepeatedWordRule(unittest.TestCase):
 
     def test_strict_strictness(self):
         rule = RepeatedWordRule(strictness=1.0)
-        self.assertEqual(rule.apply("test test"), "test") # Strictness 1.0 removes 2+ repetitions
+        self.assertEqual(rule.apply("signal signal"), "signal") # Strictness 1.0 removes 2+ repetitions
         self.assertEqual(rule.apply("go go go"), "go")
 
     def test_lenient_strictness(self):

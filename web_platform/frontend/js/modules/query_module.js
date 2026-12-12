@@ -308,6 +308,7 @@ const QueryModule = {
                 data = JSON.parse(text);
             } catch (e) {
                 // Errors from TissDB are plain text.
+                data = { error: text || e.message };
             }
             if (!res.ok || !data || typeof data.loaded !== 'number') {
                 throw new Error((data && data.error) || text || `HTTP ${res.status}`);

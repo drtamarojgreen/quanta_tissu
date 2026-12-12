@@ -287,6 +287,7 @@ private:
     int server_fd = -1;
     int server_port;
     std::atomic<bool> is_running{false};
+    std::atomic<uint64_t> total_accesses_{0};
     std::thread server_thread;
 };
 
@@ -358,7 +359,16 @@ void HttpServer::Impl::send_response(int sock, const std::string& code, const st
 void HttpServer::Impl::handle_client(int client_socket) {
     // Note: In a real server, we'd get the client's IP address from the socket.
     // This is a placeholder.
+    ++total_accesses_;
     std::string source_ip = "127.0.0.1";
+    sockaddr_in peer_addr{};
+    socklen_t peer_len = sizeof(peer_addr);
+    if (getpeername(client_socket, reinterpret_cast<struct sockaddr*>(&peer_addr), &peer_len) == 0) {
+        char ip_buf[INET_ADDRSTRLEN] = {};
+        if (inet_ntop(AF_INET, &peer_addr.sin_addr, ip_buf, sizeof(ip_buf)) != nullptr) {
+            source_ip = ip_buf;
+        }
+    }
 
     std::string request_str;
     char buffer[4096];
@@ -456,14 +466,7 @@ void HttpServer::Impl::handle_client(int client_socket) {
         std::string bearer;
         ss >> bearer >> token_val;
     }
-    Auth::Role user_role;
-    if (token_val == "static_test_token") {
-        user_role = Auth::Role::Admin;
-    } else if (token_val == "read_only_token") {
-        user_role = Auth::Role::ReadOnly;
-    } else {
-        user_role = Auth::Role::NoAccess;
-    }
+    Auth::Role user_role = token_manager_.get_role(token_val);
 
     std::vector<std::string> path_parts_for_rbac;
     std::stringstream path_ss_for_rbac(req.path);
@@ -489,8 +492,15 @@ void HttpServer::Impl::handle_client(int client_socket) {
         req.body = request_str.substr(body_start + 4);
     }
 
+    std::string raw_path = req.path;
+    std::string query_string_part;
+    if (size_t qpos = raw_path.find('?'); qpos != std::string::npos) {
+        query_string_part = raw_path.substr(qpos + 1);
+        raw_path = raw_path.substr(0, qpos);
+    }
+
     std::vector<std::string> path_parts;
-    std::stringstream path_ss(req.path);
+    std::stringstream path_ss(raw_path);
     std::string segment;
     while(std::getline(path_ss, segment, '/')) {
        if(!segment.empty()) path_parts.push_back(segment);
@@ -593,7 +603,7 @@ void HttpServer::Impl::handle_client(int client_socket) {
             Json::JsonObject stats_obj;
             stats_obj["total_docs"] = Json::JsonValue(static_cast<double>(storage_engine.scan("knowledge").size()));
             stats_obj["feedback_entries"] = Json::JsonValue(static_cast<double>(storage_engine.scan("knowledge_feedback").size()));
-            stats_obj["total_accesses"] = Json::JsonValue(0.0); // Placeholder
+            stats_obj["total_accesses"] = Json::JsonValue(static_cast<double>(total_accesses_.load())); // Placeholder
             send_response(client_socket, "200 OK", "application/json", Json::JsonValue(stats_obj).serialize());
         } else if (sub_path_parts[0] == "_feedback" && req.method == "POST") {
             Json::JsonValue parsed_body = Json::JsonValue::parse(req.body);
@@ -724,10 +734,43 @@ void HttpServer::Impl::handle_client(int client_socket) {
                     // The get_logs function is a placeholder and will throw an exception.
                     try {
                         // TODO: Add time range filtering from query params
-                        auto logs = audit_logger_.get_logs(std::chrono::system_clock::now() - std::chrono::hours(24),
-                                                         std::chrono::system_clock::now());
+                        auto now = std::chrono::system_clock::now();
+                        auto start_tp = now - std::chrono::hours(24);
+                        auto end_tp = now;
+                        if (!query_string_part.empty()) {
+                            std::stringstream qss(query_string_part);
+                            std::string kv;
+                            while (std::getline(qss, kv, '&')) {
+                                size_t eq = kv.find('=');
+                                if (eq == std::string::npos) continue;
+                                std::string k = kv.substr(0, eq);
+                                std::string v = kv.substr(eq + 1);
+                                try {
+                                    if (k == "start") start_tp = std::chrono::system_clock::from_time_t(std::stoll(v));
+                                    else if (k == "end") end_tp = std::chrono::system_clock::from_time_t(std::stoll(v));
+                                } catch (const std::exception& pe) {
+                                    LOG_WARNING("Invalid audit_log time param '" + k + "': " + pe.what());
+                                }
+                            }
+                        }
+                        auto logs = audit_logger_.get_logs(start_tp, end_tp);
                         // This part will not be reached due to the placeholder exception.
-                        send_response(client_socket, "200 OK", "application/json", "[]");
+                        Json::JsonArray arr;
+                        for (const auto& entry : logs) {
+                            Json::JsonObject obj;
+                            std::time_t tt = std::chrono::system_clock::to_time_t(entry.timestamp);
+                            std::tm tm = *std::gmtime(&tt);
+                            std::stringstream ts_ss;
+                            ts_ss << std::put_time(&tm, "%Y-%m-%dT%H:%M:%SZ");
+                            obj["timestamp"] = Json::JsonValue(ts_ss.str());
+                            obj["user"] = Json::JsonValue(entry.user_token_id);
+                            obj["source_ip"] = Json::JsonValue(entry.source_ip);
+                            obj["resource"] = Json::JsonValue(entry.resource_accessed);
+                            obj["success"] = Json::JsonValue(entry.success);
+                            obj["description"] = Json::JsonValue(entry.description);
+                            arr.push_back(Json::JsonValue(obj));
+                        }
+                        send_response(client_socket, "200 OK", "application/json", Json::JsonValue(arr).serialize());
                     } catch (const std::logic_error& e) {
                         send_response(client_socket, "501 Not Implemented", "text/plain", e.what());
                     }

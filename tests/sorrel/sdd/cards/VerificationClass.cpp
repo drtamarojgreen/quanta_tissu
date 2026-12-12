@@ -1,29 +1,20 @@
 // @Card: verify_persistence
 // @Situation Default
-// @Is api_available == true
-// @Results state_persisted == true
+// @Is api_available == 1
+// @Needs node_available == 1
+// @Results state_persisted_score == 100
 
 // @Card: verify_platform_logs
 // @Situation Default
-// @Is api_available == true
-// @Results collection_created == true
+// @Is api_available == 1
+// @Needs node_available == 1
+// @Results collection_created_score == 100
 
 #include <iostream>
 #include <string>
-#include <cstdio>
-#include <memory>
-#include <array>
+#include "../../../sdd/cpp/util/shell_utils.h"
 
-std::string exec(const char* cmd) {
-    std::array<char, 128> buffer;
-    std::string result;
-    std::unique_ptr<FILE, decltype(&pclose)> pipe(popen(cmd, "r"), pclose);
-    if (!pipe) return "error";
-    while (fgets(buffer.data(), buffer.size(), pipe.get()) != nullptr) {
-        result += buffer.data();
-    }
-    return result;
-}
+using Sorrel::Sdd::Util::executeCommand;
 
 int main(int argc, char** argv) {
     if (argc < 2) return 1;
@@ -31,22 +22,25 @@ int main(int argc, char** argv) {
     std::string api_cmd = "node ../../../web_platform/frontend/js/api/platform_api.js ";
 
     if (card == "verify_persistence") {
-        exec((api_cmd + "clear_state").c_str());
-        exec((api_cmd + "switch_tab '\"playground\"'").c_str());
-        exec((api_cmd + "generate '\"Persistence Test\"'").c_str());
-        exec((api_cmd + "switch_tab '\"config\"'").c_str());
-        exec((api_cmd + "switch_tab '\"playground\"'").c_str());
+        executeCommand(api_cmd + "clear_state");
+        executeCommand(api_cmd + "switch_tab '\"playground\"'");
+        executeCommand(api_cmd + "generate '\"Persistence Test\"'");
+        executeCommand(api_cmd + "switch_tab '\"config\"'");
+        executeCommand(api_cmd + "switch_tab '\"playground\"'");
 
-        std::string res = exec((api_cmd + "get_module_state '\"ModelModule\"'").c_str());
-        if (res.find("\"lastPrompt\": \"Persistence Test\"") != std::string::npos) {
-            std::cout << "state_persisted = true" << std::endl;
-        }
+        auto res = executeCommand(api_cmd + "get_module_state '\"ModelModule\"'");
+        int persisted = (res.output.find("\"lastPrompt\": \"Persistence Test\"") != std::string::npos) ? 100 : 0;
+        std::cout << "response_bytes = " << res.output.size() << std::endl;
+        std::cout << "state_persisted_score = " << persisted << std::endl;
     } else if (card == "verify_platform_logs") {
-        std::string res = exec((api_cmd + "create_platform_logs").c_str());
-        // Since backend might return non-JSON on error or text, find keyword
-        if (res.find("created") != std::string::npos || res.find("exists") != std::string::npos || res.find("success") != std::string::npos) {
-            std::cout << "collection_created = true" << std::endl;
-        }
+        auto res = executeCommand(api_cmd + "create_platform_logs");
+        int created = (res.output.find("created") != std::string::npos ||
+                       res.output.find("exists") != std::string::npos ||
+                       res.output.find("success") != std::string::npos) ? 100 : 0;
+        std::cout << "response_bytes = " << res.output.size() << std::endl;
+        std::cout << "collection_created_score = " << created << std::endl;
+    } else {
+        return 1;
     }
     return 0;
 }

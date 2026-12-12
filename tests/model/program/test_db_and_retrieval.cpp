@@ -254,7 +254,7 @@ void test_multiple_documents() {
                 client.query(collection, insert_query);
                 created_count++;
             } catch (const std::exception& e) {
-                // fail silently
+                std::cerr << "Insert query failed in test: " << e.what() << std::endl;
             }
         }
         
@@ -548,7 +548,7 @@ void test_db_with_embeddings() {
                 client.query(collection, insert_query);
                 created_count++;
             } catch (const std::exception& e) {
-                // fail silently
+                std::cerr << "Insert query failed in test: " << e.what() << std::endl;
             }
         }
         

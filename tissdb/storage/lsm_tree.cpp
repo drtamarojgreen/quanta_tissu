@@ -285,6 +285,7 @@ std::vector<Document> LSMTree::get_many(const std::string& collection_name, cons
             }
         }
     } catch (const std::runtime_error& e) {
+        LOG_WARNING("LSMTree::get_many failed for collection '" + collection_name + "': " + e.what());
     }
     return result_docs;
 }

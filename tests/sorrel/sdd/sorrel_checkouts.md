@@ -30,3 +30,8 @@ Moved from tests/sdd/sorrel_checkouts.md ("Process Management Unified Orchestrat
 - **Implementation**: Added `import os` to `run_integration_api.py` to fix `os.path` reference in cleanup.
 - **Verification**: Executed `./run_integration_api.py`; all 8 steps completed successfully, including the C++ Trainer compilation and training process.
 - **Result**: Linker error "undefined reference to TissLM::Training::TokenDataset::TokenDataset" resolved.
+
+- [2026-12-12] **QuantaGlia-Aligned SDD Restructure**:
+  - Artifacts: `tests/sorrel/cpp/util/string_utils.{h,cpp}`, `tests/sorrel/sdd/card_runner.cpp`, `tests/sorrel/sdd/Makefile`, `tests/sorrel/sdd/README.md`, `tests/sorrel/sdd/facts/*.facts`, `tests/sorrel/sdd/cards/SystemClass.cpp`, `tests/sorrel/sdd/cards/system/*.cpp`, and refactored web-platform/process cards; plus unified `tests/sdd/` suite (`TissuAppClass.cpp`, `TissDBClass`, `TissQLClass`, `RestrictionsClass`, `SystemClass`, `WebPlatformClass`).
+  - Measurement: `sdd_lazy_results_violations = 0`, `total_restrictions_violations = 0`, `non_numeric_result_warnings = 0`
+  - Observation: `sorrel_quanta_glia_alignment_sip = 1`

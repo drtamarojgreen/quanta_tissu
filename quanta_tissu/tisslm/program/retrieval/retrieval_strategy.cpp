@@ -326,7 +326,8 @@ std::vector<float> BayesianSimilarityStrategy::calculate_similarity(
         try {
             gen_ptr = std::any_cast<std::mt19937*>(rng_it->second);
         } catch (const std::bad_any_cast& e) {
-            // Do nothing, just use the local generator.
+            gen_ptr = &local_gen;
+            std::cerr << "Invalid rng kwarg type (" << e.what() << "); using local generator." << std::endl;
         }
     }
 

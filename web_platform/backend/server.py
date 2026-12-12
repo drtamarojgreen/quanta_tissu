@@ -66,7 +66,7 @@ class CustomHandler(http.server.BaseHTTPRequestHandler):
         if os.path.isdir(full_path):
             full_path = os.path.join(full_path, 'index.html')
         
-        # If file doesn't exist, only fallback to index.html if it looks like a route (no extension)
+        # If file doesn't exist, route extensionless SPA paths to index.html
         if not os.path.isfile(full_path):
             if '.' not in requested:
                 full_path = os.path.join(STATIC_DIR, 'index.html')
