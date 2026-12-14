@@ -20,3 +20,8 @@ tissdb/test_tissdb
 tissdb_data/
 target/
 web_platform/dev/java/target/
+
+# Model checkpoints and large training logs
+models/checkpoints/
+*.npz
+model_log*.txt
