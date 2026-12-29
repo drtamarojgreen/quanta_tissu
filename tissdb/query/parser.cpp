@@ -1895,9 +1895,8 @@ Expression Parser::parse_primary_expression() {
     } else if (token.type == Token::Type::NUMERIC_LITERAL) {
         return Literal{std::stod(token.value)};
     } else if (token.type == Token::Type::STRING_LITERAL) {
-        if (auto ts = try_parse_timestamp(token.value)) {
-            return Literal{*ts};
-        }
+        // A quoted text stays a text. TIMESTAMP '...' makes a time, and comparisons with a
+        // time column still read the text as one (executor_common).
         return Literal{token.value};
     } else if (token.type == Token::Type::KEYWORD && token.value == "TRUE") {
         return Literal{true};

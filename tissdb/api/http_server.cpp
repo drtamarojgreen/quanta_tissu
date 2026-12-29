@@ -531,6 +531,12 @@ void HttpServer::Impl::handle_client(int client_socket) {
         }
 
         if (req.method == "DELETE" && path_parts.size() == 1) {
+            // A database that isn't there is a 404, as a collection's is, not a server error.
+            if (!db_manager_.database_exists(path_parts[0])) {
+                send_response(client_socket, "404 Not Found", "text/plain", "Database '" + path_parts[0] + "' not found.");
+                close(client_socket);
+                return;
+            }
             db_manager_.delete_database(path_parts[0]);
             audit_logger_.log({std::chrono::system_clock::now(), token_val, source_ip, Audit::EventType::DbDelete,
                 req.path, true, "Database deleted successfully."});

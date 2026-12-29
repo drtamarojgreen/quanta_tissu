@@ -21,6 +21,18 @@ TissDB::Crypto::KeyManagementSystem& get_kms_instance() {
     static TissDB::Crypto::KeyManagementSystem instance(master_key);
     return instance;
 }
+// The WAL's key has to be the same after a restart, or recovery can't read the log.
+// Derived from the master key, not drawn at random and kept only in memory.
+const TissDB::Crypto::Key& wal_key() {
+    static const TissDB::Crypto::Key key = [] {
+        const TissDB::Crypto::Key master = {0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08,
+                                            0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E, 0x0F, 0x10};
+        TissDB::Crypto::Key derived(32);
+        for (size_t i = 0; i < derived.size(); ++i) derived[i] = static_cast<TissDB::Crypto::byte>(master[i % master.size()] ^ (0x5A + i * 31));
+        return derived;
+    }();
+    return key;
+}
 } // anonymous namespace
 
 WriteAheadLog::WriteAheadLog(const std::string& path) : log_path(path) {
@@ -61,7 +73,7 @@ void WriteAheadLog::append(const LogEntry& entry) {
     std::string buffer_str = buffer_stream.str();
 
     // Encrypt the entire log entry
-    auto dek = get_kms_instance().get_dek("wal_key"); // Use a dedicated key for the WAL
+    auto dek = wal_key(); // Use a dedicated key for the WAL
     Crypto::Buffer plaintext_buffer(buffer_str.begin(), buffer_str.end());
     Crypto::Buffer encrypted_buffer = get_kms_instance().encrypt(plaintext_buffer, dek);
 
@@ -108,7 +120,7 @@ std::vector<LogEntry> WriteAheadLog::recover() {
             }
 
             // Decrypt the entry data
-            auto dek = get_kms_instance().get_dek("wal_key");
+            auto dek = wal_key();
             auto decrypted_buffer = get_kms_instance().decrypt(entry_data, dek);
             if (decrypted_buffer.empty() && !entry_data.empty()) {
                 std::cerr << "WAL entry decryption failed. Recovery may be incomplete." << std::endl;
