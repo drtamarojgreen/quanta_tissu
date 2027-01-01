@@ -10,12 +10,15 @@
 namespace TissDB {
 namespace Storage {
 
+// A B-tree in memory. Every node holds keys with their values, also the inner ones, so keys[i] always
+// belongs to values[i]. A key occurs once.
 template<typename Key, typename Value, int Order = 10>
 class BTree {
 public:
     BTree();
     ~BTree();
 
+    // Replaces the value if the key exists.
     void insert(const Key& key, const Value& value);
     std::optional<Value> find(const Key& key);
     void erase(const Key& key);
@@ -41,16 +44,16 @@ private:
     void insert_non_full(BTreeNode* node, const Key& key, const Value& value);
     void split_child(BTreeNode* parent, int index);
 
-    // Find helper
-    std::optional<Value> find_recursive(BTreeNode* node, const Key& key);
+    // Find helper: the value of a key, or nullptr
+    Value* find_value(const Key& key);
     void find_range_recursive(BTreeNode* node, const Key& start_key, const Key& end_key, std::vector<std::pair<Key, Value>>& result);
 
     // Erase helpers
     void erase_recursive(BTreeNode* node, const Key& key);
     void remove_from_leaf(BTreeNode* node, int index);
     void remove_from_non_leaf(BTreeNode* node, int index);
-    Key get_predecessor(BTreeNode* node, int index);
-    Key get_successor(BTreeNode* node, int index);
+    std::pair<Key, Value> get_predecessor(BTreeNode* node, int index);
+    std::pair<Key, Value> get_successor(BTreeNode* node, int index);
     void fill(BTreeNode* node, int index);
     void borrow_from_prev(BTreeNode* node, int index);
     void borrow_from_next(BTreeNode* node, int index);
@@ -65,8 +68,8 @@ private:
     void dump_recursive(BTreeNode* node, std::ostream& os);
     std::unique_ptr<BTreeNode> load_recursive(std::istream& is);
 
-    // Iteration helper
 public:
+    // Calls func(key, value) for every entry, in order.
     template<typename Func>
     void foreach(Func func) {
         foreach_recursive(root_.get(), func);
@@ -74,15 +77,11 @@ public:
 private:
     template<typename Func>
     void foreach_recursive(BTreeNode* node, Func& func) {
-        if (node->is_leaf) {
-            for (size_t i = 0; i < node->keys.size(); ++i) {
-                func(node->keys[i], node->values[i]);
-            }
-        } else {
-            for (size_t i = 0; i < node->children.size(); ++i) {
-                foreach_recursive(node->children[i].get(), func);
-            }
+        for (size_t i = 0; i < node->keys.size(); ++i) {
+            if (!node->is_leaf) foreach_recursive(node->children[i].get(), func);
+            func(node->keys[i], node->values[i]);
         }
+        if (!node->is_leaf) foreach_recursive(node->children.back().get(), func);
     }
 };
 

@@ -23,6 +23,10 @@ BTree<Key, Value, Order>::~BTree() {}
 // --- INSERT ---
 template<typename Key, typename Value, int Order>
 void BTree<Key, Value, Order>::insert(const Key& key, const Value& value) {
+    if (Value* existing = find_value(key)) {
+        *existing = value;
+        return;
+    }
     if (root_->keys.size() == 2 * Order - 1) {
         auto new_root = std::make_unique<BTreeNode>(false);
         new_root->children.push_back(std::move(root_));
@@ -56,26 +60,20 @@ void BTree<Key, Value, Order>::split_child(BTreeNode* parent, int index) {
     BTreeNode* child = parent->children[index].get();
     auto new_child = std::make_unique<BTreeNode>(child->is_leaf);
 
-    parent->keys.insert(parent->keys.begin() + index, child->keys[Order - 1]);
-    // For non-leaf nodes, there is no value, just keys for routing
-    if (child->is_leaf) {
-        parent->values.insert(parent->values.begin() + index, child->values[Order - 1]);
-    }
+    // The middle entry moves up, the ones after it to the new node.
+    parent->keys.insert(parent->keys.begin() + index, std::move(child->keys[Order - 1]));
+    parent->values.insert(parent->values.begin() + index, std::move(child->values[Order - 1]));
 
     new_child->keys.assign(
         std::make_move_iterator(child->keys.begin() + Order),
         std::make_move_iterator(child->keys.end())
     );
-    if (child->is_leaf) {
-        new_child->values.assign(
-            std::make_move_iterator(child->values.begin() + Order),
-            std::make_move_iterator(child->values.end())
-        );
-    }
+    new_child->values.assign(
+        std::make_move_iterator(child->values.begin() + Order),
+        std::make_move_iterator(child->values.end())
+    );
     child->keys.resize(Order - 1);
-    if (child->is_leaf) {
-        child->values.resize(Order - 1);
-    }
+    child->values.resize(Order - 1);
 
     if (!child->is_leaf) {
         new_child->children.assign(
@@ -92,32 +90,20 @@ void BTree<Key, Value, Order>::split_child(BTreeNode* parent, int index) {
 // --- FIND ---
 template<typename Key, typename Value, int Order>
 std::optional<Value> BTree<Key, Value, Order>::find(const Key& key) {
-    return find_recursive(root_.get(), key);
+    const Value* value = find_value(key);
+    return value ? std::optional<Value>(*value) : std::nullopt;
 }
 
 template<typename Key, typename Value, int Order>
-std::optional<Value> BTree<Key, Value, Order>::find_recursive(BTreeNode* node, const Key& key) {
-    auto it = std::lower_bound(node->keys.begin(), node->keys.end(), key);
-    int i = std::distance(node->keys.begin(), it);
-
-    if (it != node->keys.end() && *it == key) {
-        if (node->is_leaf) {
-            return node->values[i];
-        }
-        // In a B-Tree, the value is in the leaf. In a B+ tree, it could be here.
-        // This implementation stores values only in leaves.
-        // To find the actual value, we need to traverse to the leaf.
-        // For simplicity here, we assume if key is in internal node, we traverse left.
-        // A more correct B-Tree would only store values in leaves.
-        // Let's adjust the logic to be a proper B-Tree where keys can exist in internal nodes.
-        return node->values[i];
+Value* BTree<Key, Value, Order>::find_value(const Key& key) {
+    BTreeNode* node = root_.get();
+    for (;;) {
+        auto it = std::lower_bound(node->keys.begin(), node->keys.end(), key);
+        const size_t i = static_cast<size_t>(it - node->keys.begin());
+        if (it != node->keys.end() && *it == key) return &node->values[i];
+        if (node->is_leaf) return nullptr;
+        node = node->children[i].get();
     }
-
-    if (node->is_leaf) {
-        return std::nullopt;
-    }
-
-    return find_recursive(node->children[i].get(), key);
 }
 
 
@@ -135,7 +121,8 @@ template<typename Key, typename Value, int Order>
 void BTree<Key, Value, Order>::erase(const Key& key) {
     erase_recursive(root_.get(), key);
     if (root_->keys.empty() && !root_->is_leaf) {
-        root_ = std::move(root_->children[0]);
+        std::unique_ptr<BTreeNode> only_child = std::move(root_->children[0]);
+        root_ = std::move(only_child);
     }
 }
 
@@ -173,19 +160,19 @@ void BTree<Key, Value, Order>::remove_from_leaf(BTreeNode* node, int index) {
 
 template<typename Key, typename Value, int Order>
 void BTree<Key, Value, Order>::remove_from_non_leaf(BTreeNode* node, int index) {
-    Key key = node->keys[index];
+    const Key key = node->keys[index];
 
+    // The entry is replaced by its neighbour from a leaf below, which is then removed there.
     if (node->children[index]->keys.size() >= Order) {
-        Key pred_key = get_predecessor(node, index);
-        node->keys[index] = pred_key;
-        // The value should also be updated if we store values in internal nodes
-        // node->values[index] = pred_value;
-        erase_recursive(node->children[index].get(), pred_key);
+        auto neighbour = get_predecessor(node, index);
+        node->keys[index] = neighbour.first;
+        node->values[index] = std::move(neighbour.second);
+        erase_recursive(node->children[index].get(), neighbour.first);
     } else if (node->children[index + 1]->keys.size() >= Order) {
-        Key succ_key = get_successor(node, index);
-        node->keys[index] = succ_key;
-        // node->values[index] = succ_value;
-        erase_recursive(node->children[index + 1].get(), succ_key);
+        auto neighbour = get_successor(node, index);
+        node->keys[index] = neighbour.first;
+        node->values[index] = std::move(neighbour.second);
+        erase_recursive(node->children[index + 1].get(), neighbour.first);
     } else {
         merge(node, index);
         erase_recursive(node->children[index].get(), key);
@@ -193,21 +180,21 @@ void BTree<Key, Value, Order>::remove_from_non_leaf(BTreeNode* node, int index) 
 }
 
 template<typename Key, typename Value, int Order>
-Key BTree<Key, Value, Order>::get_predecessor(BTreeNode* node, int index) {
+std::pair<Key, Value> BTree<Key, Value, Order>::get_predecessor(BTreeNode* node, int index) {
     BTreeNode* current = node->children[index].get();
     while (!current->is_leaf) {
         current = current->children.back().get();
     }
-    return current->keys.back();
+    return {current->keys.back(), current->values.back()};
 }
 
 template<typename Key, typename Value, int Order>
-Key BTree<Key, Value, Order>::get_successor(BTreeNode* node, int index) {
+std::pair<Key, Value> BTree<Key, Value, Order>::get_successor(BTreeNode* node, int index) {
     BTreeNode* current = node->children[index + 1].get();
     while (!current->is_leaf) {
         current = current->children.front().get();
     }
-    return current->keys.front();
+    return {current->keys.front(), current->values.front()};
 }
 
 template<typename Key, typename Value, int Order>
@@ -230,18 +217,12 @@ void BTree<Key, Value, Order>::borrow_from_prev(BTreeNode* node, int index) {
     BTreeNode* child = node->children[index].get();
     BTreeNode* sibling = node->children[index - 1].get();
 
-    child->keys.insert(child->keys.begin(), node->keys[index - 1]);
-    if (child->is_leaf) {
-        child->values.insert(child->values.begin(), node->values[index - 1]);
-    }
-    node->keys[index - 1] = sibling->keys.back();
-    if (child->is_leaf) {
-        node->values[index - 1] = sibling->values.back();
-    }
+    child->keys.insert(child->keys.begin(), std::move(node->keys[index - 1]));
+    child->values.insert(child->values.begin(), std::move(node->values[index - 1]));
+    node->keys[index - 1] = std::move(sibling->keys.back());
+    node->values[index - 1] = std::move(sibling->values.back());
     sibling->keys.pop_back();
-    if (child->is_leaf) {
-        sibling->values.pop_back();
-    }
+    sibling->values.pop_back();
 
     if (!child->is_leaf) {
         child->children.insert(child->children.begin(), std::move(sibling->children.back()));
@@ -254,19 +235,12 @@ void BTree<Key, Value, Order>::borrow_from_next(BTreeNode* node, int index) {
     BTreeNode* child = node->children[index].get();
     BTreeNode* sibling = node->children[index + 1].get();
 
-    child->keys.push_back(node->keys[index]);
-    if (child->is_leaf) {
-        child->values.push_back(node->values[index]);
-    }
-    node->keys[index] = sibling->keys.front();
-    if (child->is_leaf) {
-        node->values[index] = sibling->values.front();
-    }
-
+    child->keys.push_back(std::move(node->keys[index]));
+    child->values.push_back(std::move(node->values[index]));
+    node->keys[index] = std::move(sibling->keys.front());
+    node->values[index] = std::move(sibling->values.front());
     sibling->keys.erase(sibling->keys.begin());
-    if (child->is_leaf) {
-        sibling->values.erase(sibling->values.begin());
-    }
+    sibling->values.erase(sibling->values.begin());
 
     if (!child->is_leaf) {
         child->children.push_back(std::move(sibling->children.front()));
@@ -279,28 +253,15 @@ void BTree<Key, Value, Order>::merge(BTreeNode* node, int index) {
     BTreeNode* child = node->children[index].get();
     BTreeNode* sibling = node->children[index + 1].get();
 
-    child->keys.push_back(node->keys[index]);
-    // In a B-Tree, the median key from the parent moves down.
-    // If we store values in internal nodes, we'd move the value too.
-    // child->values.push_back(node->values[index]);
-
-    for (size_t i = 0; i < sibling->keys.size(); ++i) {
-        child->keys.push_back(sibling->keys[i]);
-        if (child->is_leaf) {
-             child->values.push_back(sibling->values[i]);
-        }
-    }
-
-    if (!child->is_leaf) {
-        for (size_t i = 0; i < sibling->children.size(); ++i) {
-            child->children.push_back(std::move(sibling->children[i]));
-        }
-    }
+    // The entry between the two nodes moves down.
+    child->keys.push_back(std::move(node->keys[index]));
+    child->values.push_back(std::move(node->values[index]));
+    std::move(sibling->keys.begin(), sibling->keys.end(), std::back_inserter(child->keys));
+    std::move(sibling->values.begin(), sibling->values.end(), std::back_inserter(child->values));
+    std::move(sibling->children.begin(), sibling->children.end(), std::back_inserter(child->children));
 
     node->keys.erase(node->keys.begin() + index);
-    if (child->is_leaf) {
-        node->values.erase(node->values.begin() + index);
-    }
+    node->values.erase(node->values.begin() + index);
     node->children.erase(node->children.begin() + index + 1);
 }
 

@@ -51,6 +51,9 @@ public:
 
     // Reads the log from disk to reconstruct the state after a crash.
     // Returns a vector of log entries that need to be replayed.
+    // If the log ends in a damaged entry (e.g. one cut short by a crash), everything from
+    // there on is moved to "<log>.unreadable". Otherwise new entries would be appended
+    // behind it, where the next recovery does not reach them.
     std::vector<LogEntry> recover();
 
     // Clears the log file, typically after a successful flush of a memtable to disk.
@@ -60,6 +63,8 @@ public:
     void shutdown();
 
 private:
+    void set_aside_after(uint64_t intact_size);
+
     std::string log_path;
     std::ofstream log_file;
 };

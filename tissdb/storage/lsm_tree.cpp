@@ -119,6 +119,7 @@ LSMTree::LSMTree() : LSMTree(".") {
 }
 
 std::vector<std::string> LSMTree::find_by_index(const std::string& collection_name, const std::string& field_name, const std::string& value) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     try {
         const Collection& collection = get_collection(collection_name);
         return collection.find_by_index({field_name}, {value});
@@ -128,6 +129,7 @@ std::vector<std::string> LSMTree::find_by_index(const std::string& collection_na
 }
 
 std::vector<std::string> LSMTree::find_by_index(const std::string& collection_name, const std::vector<std::string>& field_names, const std::vector<std::string>& values) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     try {
         const Collection& collection = get_collection(collection_name);
         return collection.find_by_index(field_names, values);
@@ -137,6 +139,7 @@ std::vector<std::string> LSMTree::find_by_index(const std::string& collection_na
 }
 
 void LSMTree::create_collection(const std::string& name, const TissDB::Schema& schema, bool is_recovery) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (collections_.count(name)) {
         LOG_ERROR("Attempted to create collection that already exists: " + name);
         throw std::runtime_error("Collection already exists: " + name);
@@ -164,6 +167,7 @@ void LSMTree::create_collection(const std::string& name, const TissDB::Schema& s
 }
 
 void LSMTree::delete_collection(const std::string& name) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     if (!collections_.count(name)) {
         LOG_ERROR("Attempted to delete collection that does not exist: " + name);
         throw std::runtime_error("Collection does not exist: " + name);
@@ -205,6 +209,7 @@ void LSMTree::drop_collection(const std::string& name, bool is_recovery) {
 }
 
 std::vector<std::string> LSMTree::list_collections() const {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     std::vector<std::string> names;
     for (const auto& pair : collections_) {
         names.push_back(pair.first);
@@ -213,8 +218,10 @@ std::vector<std::string> LSMTree::list_collections() const {
 }
 
 void LSMTree::put(const std::string& collection_name, const std::string& key, const Document& doc, Transactions::TransactionID tid, bool is_recovery) {
+    std::unique_lock<std::recursive_mutex> lock(mutex_);
     Collection& collection = get_collection(collection_name);  // throws for a missing collection
     if (tid != -1) {
+        lock.unlock();
         transaction_manager_.add_put_operation(tid, collection_name, key, doc);
         return;
     }
@@ -266,6 +273,7 @@ std::optional<std::shared_ptr<Document>> LSMTree::get(const std::string& collect
         }
     }
 
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     try {
         Collection& collection = get_collection(collection_name);
         return collection.get(key);
@@ -275,6 +283,7 @@ std::optional<std::shared_ptr<Document>> LSMTree::get(const std::string& collect
 }
 
 std::vector<Document> LSMTree::get_many(const std::string& collection_name, const std::vector<std::string>& keys) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     std::vector<Document> result_docs;
     try {
         Collection& collection = get_collection(collection_name);
@@ -291,6 +300,7 @@ std::vector<Document> LSMTree::get_many(const std::string& collection_name, cons
 }
 
 bool LSMTree::del(const std::string& collection_name, const std::string& key, Transactions::TransactionID tid, bool is_recovery) {
+    std::unique_lock<std::recursive_mutex> lock(mutex_);
     auto it = collections_.find(collection_name);
     if (it == collections_.end()) {
         if (is_recovery) {
@@ -300,6 +310,7 @@ bool LSMTree::del(const std::string& collection_name, const std::string& key, Tr
     }
     Collection& collection = *it->second;
     if (tid != -1) {
+        lock.unlock();
         transaction_manager_.add_delete_operation(tid, collection_name, key);
         return true;
     }
@@ -328,6 +339,7 @@ bool LSMTree::del(const std::string& collection_name, const std::string& key, Tr
 }
 
 std::vector<Document> LSMTree::scan(const std::string& collection_name) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     try {
         Collection& collection = get_collection(collection_name);
         return collection.scan();
@@ -357,6 +369,7 @@ const Collection& LSMTree::get_collection(const std::string& name) const {
 }
 
 void LSMTree::create_index(const std::string& collection_name, const std::vector<std::string>& field_names, bool is_unique) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     try {
         Collection& collection = get_collection(collection_name);
         collection.create_index(field_names, is_unique);
@@ -367,6 +380,7 @@ void LSMTree::create_index(const std::string& collection_name, const std::vector
 }
 
 std::vector<std::string> LSMTree::find_by_index(const std::string& collection_name, const std::vector<std::string>& field_names, const std::vector<Value>& values) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     try {
         const Collection& collection = get_collection(collection_name);
         std::vector<std::string> string_values;
@@ -392,6 +406,7 @@ bool LSMTree::rollback_transaction(Transactions::TransactionID transaction_id) {
 }
 
 bool LSMTree::has_index(const std::string& collection_name, const std::vector<std::string>& field_names) {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     try {
         const Collection& collection = get_collection(collection_name);
         return collection.has_index(field_names);
@@ -401,6 +416,7 @@ bool LSMTree::has_index(const std::string& collection_name, const std::vector<st
 }
 
 std::vector<std::vector<std::string>> LSMTree::get_available_indexes(const std::string& collection_name) const {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     try {
         const Collection& collection = get_collection(collection_name);
         return collection.get_available_indexes();
@@ -410,6 +426,7 @@ std::vector<std::vector<std::string>> LSMTree::get_available_indexes(const std::
 }
 
 void LSMTree::shutdown() {
+    std::lock_guard<std::recursive_mutex> lock(mutex_);
     LOG_INFO("Shutting down database at: " + path_);
     save_collections();
     if (wal_) {

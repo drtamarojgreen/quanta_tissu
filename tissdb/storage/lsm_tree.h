@@ -3,6 +3,7 @@
 #include <string>
 #include <memory>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -17,6 +18,8 @@ class WriteAheadLog; // Forward declaration
 
 // LSMTree acts as the main database interface, managing all collections.
 // In this simplified, in-memory version, it holds collections in a map.
+// The HTTP server calls it from one thread per connection, so the operations on
+// documents, collections and indexes lock the database.
 class LSMTree {
 public:
     LSMTree(); // Simplified constructor
@@ -63,6 +66,10 @@ private:
     // delete_collection after it logs, and by WAL replay).
     void drop_collection(const std::string& name, bool is_recovery);
 
+    // Guards collections_ and the order of the entries in wal_. Recursive, because checking a
+    // foreign key in Collection::put looks up an index of another collection. Never held while
+    // calling transaction_manager_, which has its own lock and calls put() and del().
+    mutable std::recursive_mutex mutex_;
     std::map<std::string, std::unique_ptr<Collection>> collections_;
     std::string path_;
     Transactions::TransactionManager transaction_manager_;

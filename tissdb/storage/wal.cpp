@@ -3,6 +3,7 @@
 #include "../common/serialization.h"
 #include "../common/binary_stream_buffer.h"
 #include "../crypto/kms.h"
+#include <filesystem>
 #include <iostream>
 #include <vector>
 #include <sstream>
@@ -96,6 +97,9 @@ std::vector<LogEntry> WriteAheadLog::recover() {
     }
 
     BinaryStreamBuffer bsb(input_log_file);
+    const uint64_t file_size = std::filesystem::file_size(log_path);
+    uint64_t intact_size = 0;  // end of the last entry that is complete and passes its checksum
+    bool damaged = false;      // what follows intact_size is not such an entry
 
     while (input_log_file.peek() != EOF) {
         uint32_t entry_size;
@@ -103,7 +107,11 @@ std::vector<LogEntry> WriteAheadLog::recover() {
         std::vector<uint8_t> entry_data;
 
         try {
+            damaged = true;  // until the entry has passed its checksum
             bsb.read(entry_size);
+            if (entry_size > file_size - intact_size) {
+                break;
+            }
             entry_data.resize(entry_size);
             input_log_file.read(reinterpret_cast<char*>(entry_data.data()), entry_size);
             if (static_cast<uint32_t>(input_log_file.gcount()) != entry_size) {
@@ -118,6 +126,8 @@ std::vector<LogEntry> WriteAheadLog::recover() {
             if (stored_checksum != Common::crc32(entry_data.data(), entry_data.size())) {
                 break;
             }
+            damaged = false;
+            intact_size += sizeof(entry_size) + entry_size + sizeof(stored_checksum);
 
             // Decrypt the entry data
             auto dek = wal_key();
@@ -137,7 +147,15 @@ std::vector<LogEntry> WriteAheadLog::recover() {
             entry.document_id = entry_bsb.read_string();
 
             if (entry.type == LogEntryType::PUT) {
-                entry.doc = TissDB::deserialize(entry_bsb.read_bytes());
+                // Null, date and time values used to be logged as nothing. Such a document
+                // cannot be read back, but the entries after it can.
+                try {
+                    entry.doc = TissDB::deserialize(entry_bsb.read_bytes());
+                } catch (const std::exception& e) {
+                    LOG_WARNING("Recovery: skipping document '" + entry.document_id + "' in collection '" +
+                                entry.collection_name + "' that cannot be read: " + e.what());
+                    continue;
+                }
             } else {
                 entry_bsb.read_bytes(); // Consume the empty bytes
                 entry.doc = Document{};
@@ -149,7 +167,32 @@ std::vector<LogEntry> WriteAheadLog::recover() {
         }
     }
     input_log_file.close();
+    if (damaged) {
+        set_aside_after(intact_size);
+    }
     return recovered_entries;
+}
+
+void WriteAheadLog::set_aside_after(uint64_t intact_size) {
+    const std::string aside_path = log_path + ".unreadable";
+    log_file.close();
+    {
+        std::ifstream in(log_path, std::ios::binary);
+        in.seekg(static_cast<std::streamoff>(intact_size));
+        std::ofstream out(aside_path, std::ios::app | std::ios::binary);
+        out << in.rdbuf();
+        out.flush();
+        if (!in || !out) {
+            throw std::runtime_error("Failed to save the unreadable end of the WAL to: " + aside_path);
+        }
+    }
+    std::filesystem::resize_file(log_path, intact_size);
+    LOG_WARNING("Recovery: the WAL is damaged after byte " + std::to_string(intact_size) +
+                ". The rest was moved to: " + aside_path);
+    log_file.open(log_path, std::ios::app | std::ios::binary);
+    if (!log_file.is_open()) {
+        throw std::runtime_error("Failed to open WAL file: " + log_path);
+    }
 }
 
 void WriteAheadLog::clear() {

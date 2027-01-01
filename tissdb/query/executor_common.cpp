@@ -7,7 +7,6 @@
 #include <functional>
 #include <cmath>
 #include <algorithm>
-#include <regex>
 #include <chrono>
 #include <ctime>
 #include <cctype>
@@ -17,24 +16,32 @@
 namespace TissDB {
 namespace Query {
 
-// --- Helper function for LIKE to regex conversion ---
-std::string like_to_regex(std::string pattern) {
-    std::string regex_pattern;
-    for (char c : pattern) {
-        if (c == '%') {
-            regex_pattern += ".*";
-        } else if (c == '_') {
-            regex_pattern += ".";
-        } else if (c == '.' || c == '+' || c == '*' || c == '?' || c == '^' || c == '$' ||
-                   c == '(' || c == ')' || c == '[' || c == ']' || c == '{' || c == '}' ||
-                   c == '|' || c == '\\') {
-            regex_pattern += '\\';
-            regex_pattern += c;
+// --- LIKE / ILIKE ---
+// '%' matches any text, also across line breaks, '_' any single byte. Works in place: a regular expression
+// does not match line breaks with '.', and std::regex overflows the stack on long text.
+bool like_match(const std::string& text, const std::string& pattern, bool ignore_case) {
+    auto same = [ignore_case](char a, char b) {
+        return a == b || (ignore_case && std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)));
+    };
+    size_t t = 0, p = 0;
+    size_t after_percent = std::string::npos; // pattern position after the last '%'
+    size_t retry = 0;                         // where the text after that '%' may start next
+    while (t < text.size()) {
+        if (p < pattern.size() && pattern[p] == '%') {
+            after_percent = ++p;
+            retry = t;
+        } else if (p < pattern.size() && (pattern[p] == '_' || same(text[t], pattern[p]))) {
+            ++t;
+            ++p;
+        } else if (after_percent != std::string::npos) {
+            p = after_percent;
+            t = ++retry;
         } else {
-            regex_pattern += c;
+            return false;
         }
     }
-    return regex_pattern;
+    while (p < pattern.size() && pattern[p] == '%') ++p;
+    return p == pattern.size();
 }
 
 // --- Conversion helpers ---
@@ -1143,14 +1150,7 @@ bool evaluate_expression(const Expression& expr, const Document& doc,
             if (op == ">=") return left_str >= right_str;
             if (op == "<=") return left_str <= right_str;
             if (op == "LIKE" || op == "ILIKE") {
-                try {
-                    auto flags = std::regex_constants::ECMAScript;
-                    if (op == "ILIKE") flags |= std::regex_constants::icase;
-                    std::regex re(like_to_regex(right_str), flags);
-                    return std::regex_match(left_str, re);
-                } catch (const std::regex_error&) {
-                    return false;
-                }
+                return like_match(left_str, right_str, op == "ILIKE");
             }
         }
         return false;

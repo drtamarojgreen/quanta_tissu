@@ -6,7 +6,7 @@ TissDB is a lightweight, high-performance NoSQL database built from scratch in C
 
 *   **Multi-Database Support:** TissDB can manage multiple, isolated databases on a single server instance. Each database has its own collections and data.
 *   **Collection & SSTable Management:** Create, delete, and list collections within each database, with per-collection SSTable naming and secondary indexes.
-*   **Write-Ahead Log (WAL):** Data is written to a WAL to ensure durability and allow for recovery upon restart.
+*   **Write-Ahead Log (WAL):** Data is written to a WAL to ensure durability and allow for recovery upon restart. If the log ends in a damaged entry, for example one cut short by a crash, that part is moved to `wal.log.unreadable`.
 *   **JSON-like Document Model:** TissDB stores data in a flexible, JSON-like document model.
 *   **Standard SQL / TissQL Query Language:** Supports `SELECT`, `INSERT`, `UPDATE`, `DELETE`, CTEs (`WITH`), window functions, set operations (`UNION [ALL]`/`INTERSECT`/`EXCEPT`), subqueries (`IN`/`EXISTS`/scalar/correlated), `HAVING`, `DISTINCT`, `CASE`, `CAST`, `COALESCE`/`NULLIF`, `LEFT`/`RIGHT`/`FULL OUTER`/`CROSS JOIN`, `ON CONFLICT`, `RETURNING`, DDL (`CREATE`/`ALTER`/`DROP`/`TRUNCATE TABLE`, `INDEX`, `VIEW`), `EXPLAIN`, and TCL.
 *   **RDF and N-Triples:** TissDB stores RDF triples (IRIs, blank nodes, and literals with XSD datatypes or language tags) and loads them from [N-Triples](https://www.w3.org/TR/n-triples/) over HTTP or from files at startup.
@@ -208,7 +208,7 @@ The unit tests live in `tests/db/` and are built by `make test`. The tests for t
 *   `test_sparql.cpp`: detection by `PREFIX`, parsing, joins, `FILTER`, `OPTIONAL`, solution modifiers, and the exact error message (including line and column) for each kind of invalid query.
 *   `test_query_regression.cpp`: runs a fixed set of existing TissQL queries (selects, filters, `LIKE`, `BETWEEN`, ordering, aggregates, grouping, joins, unions, parameters, dates and timestamps, inserts, updates, deletes, and invalid queries) and checks that they return expected results, value types, and error messages, plus JSON formatting stability.
 *   `test_json.cpp`: JSON string escaping and `\u` escapes.
-*   `test_robustness.cpp`: restarts after writes to missing collections, constraint violations, collection deletion and index changes; recovery from older logs; `LIMIT`; statement, comment, negative-number and string handling; timestamp and numeric comparisons; `_id` in `INSERT` and `UPDATE`.
+*   `test_robustness.cpp`: restarts after writes to missing collections, constraint violations, collection deletion and index changes; recovery from older and damaged logs; null, date and time values in the log; writes from several threads; `LIMIT`; statement, comment, negative-number and string handling; timestamp and numeric comparisons; `_id` in `INSERT` and `UPDATE`.
 *   **SDD Verification (`tests/sdd/`):** `TissDBClass` and `TissQLClass` compile and link TissDB directly to verify storage CRUD and TissQL features empirically; run `make -C tests/sdd run`.
 
 `make test` runs the tests in a fresh `build/test_run` directory (tests create data directories in their working directory, and leftovers from an earlier run used to change the results) and exits with a non-zero status when any test fails. Some older tests still fail; they are not related to the features above.

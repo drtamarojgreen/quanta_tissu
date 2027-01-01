@@ -45,7 +45,7 @@ Value resolve_expression_to_value(const Expression& expr, const Document& doc,
                                   const std::vector<Literal>& params,
                                   const EvalContext* ctx = nullptr);
 
-std::string like_to_regex(std::string pattern);
+bool like_match(const std::string& text, const std::string& pattern, bool ignore_case);
 bool evaluate_expression(const Expression& expr, const Document& doc,
                          const std::vector<Literal>& params,
                          const EvalContext* ctx = nullptr);

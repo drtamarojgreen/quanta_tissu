@@ -18,7 +18,11 @@ enum class DataType : uint8_t {
     BINARY_DATA,
     ELEMENT_LIST,
     ARRAY,
-    OBJECT
+    OBJECT,
+    // Added later: values of these types used to be written as nothing, which made the document unreadable.
+    NULL_VALUE,
+    DATE,
+    TIME
 };
 
 // Forward declarations for recursive serialization/deserialization.
@@ -81,13 +85,19 @@ void serialize_value(BinaryStreamBuffer& bsb, const Value& value) {
                 bsb.write(false); // Mark as null
             }
         } else if constexpr (std::is_same_v<T, std::nullptr_t>) {
-            // This case should ideally be handled by the default Json::JsonValue(nullptr) in value_to_json
-            // but including it for completeness in serialization.
-            // For now, we'll just write a null type if it somehow gets here.
-            // This might need a dedicated DataType::NULL_TYPE if we want to distinguish it.
-            // For now, we'll just skip writing anything for nullptr_t if it's part of a larger variant.
-            // Or, we could throw an error if we expect all Value types to be explicitly handled.
-            // For now, let's assume it won't reach here for nullptr_t if it's part of a larger variant.
+            bsb.write(DataType::NULL_VALUE);
+        } else if constexpr (std::is_same_v<T, Date>) {
+            bsb.write(DataType::DATE);
+            bsb.write(arg.year);
+            bsb.write(arg.month);
+            bsb.write(arg.day);
+        } else if constexpr (std::is_same_v<T, Time>) {
+            bsb.write(DataType::TIME);
+            bsb.write(arg.hour);
+            bsb.write(arg.minute);
+            bsb.write(arg.second);
+        } else {
+            static_assert(sizeof(T) == 0, "every type of Value needs a serialized form");
         }
     }, value);
 }
@@ -165,6 +175,22 @@ Value deserialize_value(BinaryStreamBuffer& bsb) {
                 obj->values[key] = deserialize_value(bsb);
             }
             return obj;
+        }
+        case DataType::NULL_VALUE:
+            return nullptr;
+        case DataType::DATE: {
+            Date val;
+            bsb.read(val.year);
+            bsb.read(val.month);
+            bsb.read(val.day);
+            return val;
+        }
+        case DataType::TIME: {
+            Time val;
+            bsb.read(val.hour);
+            bsb.read(val.minute);
+            bsb.read(val.second);
+            return val;
         }
         default:
             throw std::runtime_error("Unknown data type in stream during deserialization.");

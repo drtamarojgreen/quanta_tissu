@@ -1,5 +1,6 @@
 #include "test_framework.h"
 #include "../../tissdb/query/executor.h"
+#include "../../tissdb/query/executor_common.h"
 #include "../../tissdb/query/parser.h"
 #include <set>
 #include "../../tissdb/storage/lsm_tree.h"
@@ -541,7 +542,7 @@ TEST_CASE(ExecutorSelectWithLike) {
     // Test case 3: Contains 'li'
     TissDB::Query::AST ast3 = parser.parse("SELECT name FROM users WHERE name LIKE '%li%'");
     TissDB::Query::QueryResult result3 = executor.execute(std::move(ast3), {});
-    ASSERT_EQ(2, result3.size());
+    ASSERT_EQ(3, result3.size()); // Alice, Charlie, Alicia
 
     // Test case 4: Single character wildcard
     TissDB::Query::AST ast4 = parser.parse("SELECT name FROM users WHERE name LIKE 'Ali_e'");
@@ -559,6 +560,38 @@ TEST_CASE(ExecutorSelectWithLike) {
     TissDB::Query::AST ast6 = parser.parse("SELECT name FROM users WHERE name LIKE 'D%'");
     TissDB::Query::QueryResult result6 = executor.execute(std::move(ast6), {});
     ASSERT_EQ(0, result6.size());
+}
+
+TEST_CASE(ExecutorLikeMatchesTextWithLineBreaks) {
+    using TissDB::Query::like_match;
+    const std::string page = "first line\nthe second line\r\nlast\n";
+    ASSERT_TRUE(like_match(page, "%second%", false));
+    ASSERT_TRUE(like_match(page, "first%last%", false));
+    ASSERT_TRUE(like_match(page, "%line_the%", false));
+    ASSERT_FALSE(like_match(page, "%SECOND%", false));
+    ASSERT_TRUE(like_match(page, "%SECOND%", true));
+    ASSERT_FALSE(like_match(page, "second", false));
+    ASSERT_FALSE(like_match(page, "%third%", false));
+    ASSERT_TRUE(like_match("", "", false));
+    ASSERT_TRUE(like_match("", "%%", false));
+    ASSERT_FALSE(like_match("", "_", false));
+    ASSERT_TRUE(like_match("aab", "%a_", false));
+    ASSERT_TRUE(like_match("abcabd", "%abd", false));
+    ASSERT_FALSE(like_match("abcabd", "abc", false));
+    ASSERT_TRUE(like_match("1.5 (a|b) [c] \\d", "1.5 (a|b) [c] \\d", false)); // nothing else is special
+    ASSERT_FALSE(like_match("1x5", "1.5", false));
+
+    MockLSMTree db;
+    db.create_collection("pages", TissDB::Schema{});
+    db.put("pages", "p1", TissDB::Document{"p1", {{"text", page}}});
+    db.put("pages", "p2", TissDB::Document{"p2", {{"text", std::string(500000, 'x') + "\nneedle"}}}); // crashed std::regex
+    TissDB::Query::Parser parser;
+    TissDB::Query::Executor executor(db);
+    auto count = [&](const std::string& where) { return executor.execute(parser.parse("SELECT _id FROM pages WHERE " + where), {}).size(); };
+    ASSERT_EQ(1, count("text LIKE '%second%'"));
+    ASSERT_EQ(1, count("text LIKE '%needle'"));
+    ASSERT_EQ(1, count("text ILIKE '%NEEDLE%'"));
+    ASSERT_EQ(1, count("text NOT LIKE '%needle%'"));
 }
 
 TEST_CASE(ExecutorSelectWithIndex) {

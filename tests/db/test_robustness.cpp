@@ -2,6 +2,8 @@
 // behaviour that used to fail silently:
 //  * writes to missing collections must not be logged (they made the next
 //    restart fail), and WAL entries that cannot be applied are skipped on replay;
+//  * null, date and time values survive a restart, and so do the writes after them;
+//  * writes after a damaged WAL entry, and writes from several threads, survive a restart;
 //  * deleted collections stay deleted after a restart;
 //  * indexes survive a restart and do not keep stale entries;
 //  * LIMIT is applied, multiple statements / unknown characters / unterminated
@@ -18,7 +20,10 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace robustness_test {
@@ -94,6 +99,104 @@ TEST_CASE(Robustness_WriteToMissingCollectionIsNotLogged) {
     // Reopening replays the WAL; a logged write to "missing" used to make this throw.
     TissDB::Storage::LSMTree reopened(dir);
     ASSERT_TRUE(has_doc(reopened, "t", "a"));
+    reopened.shutdown();
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE(Robustness_NullDateAndTimeSurviveRestart) {
+    std::string dir = fresh_dir("null_date_time");
+    {
+        TissDB::Storage::LSMTree db(dir);
+        db.create_collection("t", TissDB::Schema{});
+        TissDB::Date date; date.year = 2024; date.month = 2; date.day = 29;
+        TissDB::Time time; time.hour = 23; time.minute = 58; time.second = 59;
+        db.put("t", "a", make_doc("a", {{"none", nullptr}, {"date", date}, {"time", time}, {"v", 1.0}}));
+        db.put("t", "b", make_doc("b", {{"v", 2.0}}));  // used to be lost with "a"
+        db.shutdown();
+    }
+    TissDB::Storage::LSMTree reopened(dir);
+    ASSERT_TRUE(has_doc(reopened, "t", "a"));
+    ASSERT_TRUE(has_doc(reopened, "t", "b"));
+    auto doc = *reopened.get("t", "a");
+    ASSERT_EQ(4, doc->elements.size());
+    ASSERT_TRUE(std::holds_alternative<std::nullptr_t>(doc->elements[0].value));
+    ASSERT_EQ(2024, std::get<TissDB::Date>(doc->elements[1].value).year);
+    ASSERT_EQ(29, std::get<TissDB::Date>(doc->elements[1].value).day);
+    ASSERT_EQ(23, std::get<TissDB::Time>(doc->elements[2].value).hour);
+    ASSERT_EQ(59, std::get<TissDB::Time>(doc->elements[2].value).second);
+    ASSERT_EQ(1.0, std::get<double>(doc->elements[3].value));
+    reopened.shutdown();
+    std::filesystem::remove_all(dir);
+}
+
+TEST_CASE(Robustness_WritesAfterDamagedWalEntrySurviveRestart) {
+    // damage 0: the last entry is cut short, as by a crash; 1: one of its bytes is wrong.
+    for (int damage = 0; damage < 2; ++damage) {
+        std::string dir = fresh_dir("damaged_wal");
+        const std::string wal = dir + "/wal.log";
+        {
+            TissDB::Storage::LSMTree db(dir);
+            db.create_collection("t", TissDB::Schema{});
+            db.put("t", "a", make_doc("a", {{"v", 1.0}}));
+            db.shutdown();
+        }
+        const auto intact = std::filesystem::file_size(wal);
+        {
+            TissDB::Storage::LSMTree db(dir);
+            db.put("t", "b", make_doc("b", {{"v", 2.0}}));
+            db.shutdown();
+        }
+        if (damage == 0) {
+            std::filesystem::resize_file(wal, std::filesystem::file_size(wal) - 5);
+        } else {
+            std::fstream file(wal, std::ios::in | std::ios::out | std::ios::binary);
+            file.seekg(static_cast<std::streamoff>(intact) + 10);
+            char byte = static_cast<char>(file.get() ^ 0x55);
+            file.seekp(static_cast<std::streamoff>(intact) + 10);
+            file.put(byte);
+        }
+        const auto damaged = std::filesystem::file_size(wal);
+        {
+            TissDB::Storage::LSMTree db(dir);
+            ASSERT_TRUE(has_doc(db, "t", "a"));
+            ASSERT_FALSE(has_doc(db, "t", "b"));
+            ASSERT_EQ(intact, std::filesystem::file_size(wal));
+            ASSERT_EQ(damaged - intact, std::filesystem::file_size(wal + ".unreadable"));  // nothing is thrown away
+            db.put("t", "c", make_doc("c", {{"v", 3.0}}));  // used to be lost at the next restart
+            db.shutdown();
+        }
+        TissDB::Storage::LSMTree reopened(dir);
+        ASSERT_TRUE(has_doc(reopened, "t", "a"));
+        ASSERT_TRUE(has_doc(reopened, "t", "c"));
+        reopened.shutdown();
+        std::filesystem::remove_all(dir);
+    }
+}
+
+TEST_CASE(Robustness_WritesFromSeveralThreadsSurviveRestart) {
+    std::string dir = fresh_dir("threads");
+    const int kThreads = 8, kWrites = 300;
+    {
+        TissDB::Storage::LSMTree db(dir);
+        db.create_collection("t", TissDB::Schema{});
+        db.create_index("t", {"v"});
+        std::vector<std::thread> threads;
+        for (int t = 0; t < kThreads; ++t) {
+            threads.emplace_back([&db, t] {
+                for (int i = 0; i < kWrites; ++i) {
+                    std::string id = std::to_string(t) + "_" + std::to_string(i);
+                    db.put("t", id, make_doc(id, {{"v", "value " + id}}));
+                    if (i % 50 == 0) db.scan("t");
+                }
+            });
+        }
+        for (auto& thread : threads) thread.join();
+        ASSERT_EQ(kThreads * kWrites, db.scan("t").size());
+        db.shutdown();
+    }
+    TissDB::Storage::LSMTree reopened(dir);
+    ASSERT_EQ(kThreads * kWrites, reopened.scan("t").size());
+    ASSERT_EQ(1, reopened.find_by_index("t", "v", "value 7_299").size());
     reopened.shutdown();
     std::filesystem::remove_all(dir);
 }
